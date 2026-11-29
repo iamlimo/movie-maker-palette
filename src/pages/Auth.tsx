@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { COUNTRIES } from "@/lib/countries";
 
 const Auth = () => {
   const navigate = useNavigate();
@@ -84,6 +85,7 @@ const Auth = () => {
     email: "",
     phoneNumber: "",
     gender: "" as "" | "male" | "female",
+    country: "",
     password: "",
     confirmPassword: "",
     marketingOptIn: false,
@@ -280,6 +282,7 @@ const Auth = () => {
         signupData.name,
         signupData.phoneNumber,
         signupData.gender,
+        signupData.country,
         referralCode,
         signupData.marketingOptIn,
       );
@@ -328,6 +331,7 @@ const Auth = () => {
           password: "",
           confirmPassword: "",
           marketingOptIn: false,
+          country: "",
         });
       }
     } catch (error) {
@@ -532,6 +536,32 @@ const Auth = () => {
           <SelectContent>
             <SelectItem value="male">Male</SelectItem>
             <SelectItem value="female">Female</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div className="space-y-2">
+        <Label htmlFor="native-signup-country" className="text-foreground">
+          Country <span className="text-muted-foreground font-normal">(optional)</span>
+        </Label>
+        <p className="text-xs text-muted-foreground mb-2">
+          Help us tailor content and offers to your region
+        </p>
+        <Select
+          value={signupData.country}
+          onValueChange={(value) =>
+            setSignupData({ ...signupData, country: value })
+          }
+        >
+          <SelectTrigger id="native-signup-country" className="bg-background/50 border-border">
+            <SelectValue placeholder="Select your country" />
+          </SelectTrigger>
+          <SelectContent>
+            {COUNTRIES.map((country) => (
+              <SelectItem key={country} value={country}>
+                {country}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -945,6 +975,32 @@ const Auth = () => {
                         <SelectContent>
                           <SelectItem value="male">Male</SelectItem>
                           <SelectItem value="female">Female</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label htmlFor="signup-country" className="text-foreground">
+                        Country <span className="text-muted-foreground font-normal">(optional)</span>
+                      </Label>
+                      <p className="text-xs text-muted-foreground mb-2">
+                        Help us tailor content and offers to your region
+                      </p>
+                      <Select
+                        value={signupData.country}
+                        onValueChange={(value) =>
+                          setSignupData({ ...signupData, country: value })
+                        }
+                      >
+                        <SelectTrigger id="signup-country" className="bg-background/50 border-border">
+                          <SelectValue placeholder="Select your country" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {COUNTRIES.map((country) => (
+                            <SelectItem key={country} value={country}>
+                              {country}
+                            </SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>

@@ -36,6 +36,7 @@ interface AuthContextType {
     name: string,
     phoneNumber: string,
     gender?: 'male' | 'female' | '',
+    country?: string,
     referralCode?: string,
     marketingOptIn?: boolean,
   ) => Promise<{ error: any }>;
@@ -311,6 +312,7 @@ useEffect(() => {
     name: string,
     phoneNumber: string,
     gender?: 'male' | 'female' | '',
+    country?: string,
     referralCode?: string,
     marketingOptIn?: boolean,
   ) => {
@@ -326,6 +328,7 @@ useEffect(() => {
           phone_number: phoneNumber || '',
           phone: phoneNumber || '',
           ...(gender ? { gender } : {}),
+          ...(country?.trim() ? { country: country.trim() } : {}),
           marketing_opt_in: Boolean(marketingOptIn),
           ...(referralCode?.trim()
             ? { referral_code: referralCode.trim().toUpperCase() }
