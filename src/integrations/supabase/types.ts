@@ -27,6 +27,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           cta_link?: string | null
@@ -64,6 +65,7 @@ export type Database = {
           social_links: Json | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           bio?: string | null
           created_at?: string
@@ -96,6 +98,7 @@ export type Database = {
           resource_type: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -116,6 +119,40 @@ export type Database = {
         }
         Relationships: []
       }
+      content_availability: {
+        Row: {
+          content_id: string
+          content_type: string
+          continent: string | null
+          created_at: string
+          id: string
+          region: string | null
+          territory_code: string | null
+          territory_name: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          content_id: string
+          content_type: string
+          continent?: string | null
+          created_at?: string
+          id?: string
+          region?: string | null
+          territory_code?: string | null
+          territory_name?: string | null
+        }
+        Update: {
+          content_id?: string
+          content_type?: string
+          continent?: string | null
+          created_at?: string
+          id?: string
+          region?: string | null
+          territory_code?: string | null
+          territory_name?: string | null
+        }
+        Relationships: []
+      }
       content_creators: {
         Row: {
           assigned_at: string | null
@@ -124,6 +161,7 @@ export type Database = {
           creator_profile_id: string
           role_at_creation: string | null
         }
+        ComputedFields: never
         Insert: {
           assigned_at?: string | null
           content_id: string
@@ -157,6 +195,7 @@ export type Database = {
           id: string
           section_id: string
         }
+        ComputedFields: never
         Insert: {
           content_id: string
           content_type: string
@@ -191,6 +230,7 @@ export type Database = {
           token_hash: string
           used_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           creator_profile_id?: string | null
@@ -224,8 +264,6 @@ export type Database = {
           creator_type: string | null
           display_name: string
           email: string
-          first_name: string | null
-          gender: string | null
           id: string
           is_active: boolean | null
           password_not_set: boolean | null
@@ -234,6 +272,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           company_name?: string | null
@@ -242,8 +281,6 @@ export type Database = {
           creator_type?: string | null
           display_name: string
           email: string
-          first_name?: string | null
-          gender?: string | null
           id?: string
           is_active?: boolean | null
           password_not_set?: boolean | null
@@ -260,8 +297,6 @@ export type Database = {
           creator_type?: string | null
           display_name?: string
           email?: string
-          first_name?: string | null
-          gender?: string | null
           id?: string
           is_active?: boolean | null
           password_not_set?: boolean | null
@@ -286,6 +321,7 @@ export type Database = {
           ticket_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           error_message?: string | null
@@ -332,6 +368,7 @@ export type Database = {
           id: string
           role_type: string
         }
+        ComputedFields: never
         Insert: {
           cast_crew_id: string
           character_name?: string | null
@@ -371,6 +408,7 @@ export type Database = {
           trailer_url: string | null
           video_url: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           description?: string | null
@@ -425,6 +463,7 @@ export type Database = {
           id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           added_at?: string
           content_id: string
@@ -449,6 +488,7 @@ export type Database = {
           created_at: string | null
           details: Json | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_id?: string | null
@@ -465,36 +505,22 @@ export type Database = {
         }
         Relationships: []
       }
-      content_availability: {
+      genres: {
         Row: {
-          continent: string | null
-          content_id: string
-          content_type: string
           created_at: string
           id: string
-          region: string | null
-          territory_code: string | null
-          territory_name: string | null
+          name: string
         }
+        ComputedFields: never
         Insert: {
-          continent?: string | null
-          content_id: string
-          content_type: string
           created_at?: string
           id?: string
-          region?: string | null
-          territory_code?: string | null
-          territory_name?: string | null
+          name: string
         }
         Update: {
-          continent?: string | null
-          content_id?: string
-          content_type?: string
           created_at?: string
           id?: string
-          region?: string | null
-          territory_code?: string | null
-          territory_name?: string | null
+          name?: string
         }
         Relationships: []
       }
@@ -507,6 +533,7 @@ export type Database = {
           name: string
           region_name: string
         }
+        ComputedFields: never
         Insert: {
           active?: boolean
           code: string
@@ -541,6 +568,7 @@ export type Database = {
           status: string
           years_of_experience: number | null
         }
+        ComputedFields: never
         Insert: {
           cover_letter?: string | null
           created_at?: string
@@ -597,6 +625,7 @@ export type Database = {
           type: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           benefits?: string | null
           created_at?: string
@@ -639,6 +668,7 @@ export type Database = {
           movie_id: string
           role_type: string
         }
+        ComputedFields: never
         Insert: {
           cast_crew_id: string
           character_name?: string | null
@@ -665,8 +695,6 @@ export type Database = {
           cast_info: string | null
           content_warnings: string[] | null
           continents: string[]
-          regions: string[]
-          territories: string[]
           created_at: string
           description: string | null
           director: string | null
@@ -679,12 +707,14 @@ export type Database = {
           price: number
           production_company: string | null
           rating: string | null
+          regions: string[]
           release_date: string | null
           rental_expiry_duration: number | null
           slider_cover_url: string | null
           slug: string
           status: Database["public"]["Enums"]["content_status"]
           subtitle_url: string | null
+          territories: string[]
           thumbnail_url: string | null
           title: string
           trailer_url: string | null
@@ -693,13 +723,12 @@ export type Database = {
           video_url: string | null
           viewer_discretion: string | null
         }
+        ComputedFields: never
         Insert: {
           age_restriction?: number | null
           cast_info?: string | null
           content_warnings?: string[] | null
           continents?: string[]
-          regions?: string[]
-          territories?: string[]
           created_at?: string
           description?: string | null
           director?: string | null
@@ -712,12 +741,14 @@ export type Database = {
           price?: number
           production_company?: string | null
           rating?: string | null
+          regions?: string[]
           release_date?: string | null
           rental_expiry_duration?: number | null
           slider_cover_url?: string | null
           slug: string
           status?: Database["public"]["Enums"]["content_status"]
           subtitle_url?: string | null
+          territories?: string[]
           thumbnail_url?: string | null
           title: string
           trailer_url?: string | null
@@ -731,8 +762,6 @@ export type Database = {
           cast_info?: string | null
           content_warnings?: string[] | null
           continents?: string[]
-          regions?: string[]
-          territories?: string[]
           created_at?: string
           description?: string | null
           director?: string | null
@@ -745,12 +774,14 @@ export type Database = {
           price?: number
           production_company?: string | null
           rating?: string | null
+          regions?: string[]
           release_date?: string | null
           rental_expiry_duration?: number | null
           slider_cover_url?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["content_status"]
           subtitle_url?: string | null
+          territories?: string[]
           thumbnail_url?: string | null
           title?: string
           trailer_url?: string | null
@@ -775,7 +806,7 @@ export type Database = {
           acknowledged_by: string | null
           attempts: number | null
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           id: string
           message: string | null
           provider_event_id: string | null
@@ -786,12 +817,13 @@ export type Database = {
           source: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           acknowledged_at?: string | null
           acknowledged_by?: string | null
           attempts?: number | null
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: string
           message?: string | null
           provider_event_id?: string | null
@@ -807,7 +839,7 @@ export type Database = {
           acknowledged_by?: string | null
           attempts?: number | null
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: string
           message?: string | null
           provider_event_id?: string | null
@@ -834,6 +866,7 @@ export type Database = {
           resolved_at: string | null
           severity: string
         }
+        ComputedFields: never
         Insert: {
           anomaly_type: string
           created_at?: string | null
@@ -881,6 +914,7 @@ export type Database = {
           provider_response: Json | null
           status: string
         }
+        ComputedFields: never
         Insert: {
           attempt_number?: number
           attempted_at?: string
@@ -922,6 +956,7 @@ export type Database = {
           reference: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           actor_user_id?: string | null
           created_at?: string | null
@@ -973,6 +1008,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string | null
@@ -1042,6 +1078,7 @@ export type Database = {
           status: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string | null
@@ -1072,6 +1109,7 @@ export type Database = {
           module: string
           name: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -1099,6 +1137,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           bio?: string | null
           company_name: string
@@ -1139,6 +1178,7 @@ export type Database = {
           user_id: string
           wallet_balance: number
         }
+        ComputedFields: never
         Insert: {
           country?: string | null
           created_at?: string
@@ -1185,6 +1225,7 @@ export type Database = {
           purchase_date: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content_id: string
           content_type: Database["public"]["Enums"]["content_type"]
@@ -1215,6 +1256,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -1240,18 +1282,19 @@ export type Database = {
           body: string
           created_at: string
           created_by: string | null
-          data: Json
+          data: NonNullable<Json>
           id: string
           sent_count: number
           target: string
           target_user_id: string | null
           title: string
         }
+        ComputedFields: never
         Insert: {
           body: string
           created_at?: string
           created_by?: string | null
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           sent_count?: number
           target?: string
@@ -1262,7 +1305,7 @@ export type Database = {
           body?: string
           created_at?: string
           created_by?: string | null
-          data?: Json
+          data?: NonNullable<Json>
           id?: string
           sent_count?: number
           target?: string
@@ -1280,6 +1323,7 @@ export type Database = {
           payment_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code_id: string
           created_at?: string
@@ -1322,6 +1366,7 @@ export type Database = {
           valid_from: string
           valid_until: string | null
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -1361,7 +1406,7 @@ export type Database = {
           expires_at: string
           granted_at: string
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           movie_id: string | null
           rental_intent_id: string | null
           rental_type: string
@@ -1372,13 +1417,14 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           episode_id?: string | null
           expires_at: string
           granted_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           movie_id?: string | null
           rental_intent_id?: string | null
           rental_type: string
@@ -1395,7 +1441,7 @@ export type Database = {
           expires_at?: string
           granted_at?: string
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           movie_id?: string | null
           rental_intent_id?: string | null
           rental_type?: string
@@ -1464,6 +1510,7 @@ export type Database = {
           step: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           content_id?: string | null
           content_type?: string | null
@@ -1502,6 +1549,7 @@ export type Database = {
           season_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount_paid?: number
           created_at?: string
@@ -1535,7 +1583,7 @@ export type Database = {
           expires_at: string | null
           failed_at: string | null
           id: string
-          metadata: Json
+          metadata: NonNullable<Json>
           movie_id: string | null
           paid_at: string | null
           payment_method: string
@@ -1549,6 +1597,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           currency?: string
@@ -1557,7 +1606,7 @@ export type Database = {
           expires_at?: string | null
           failed_at?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           movie_id?: string | null
           paid_at?: string | null
           payment_method: string
@@ -1579,7 +1628,7 @@ export type Database = {
           expires_at?: string | null
           failed_at?: string | null
           id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
           movie_id?: string | null
           paid_at?: string | null
           payment_method?: string
@@ -1638,6 +1687,7 @@ export type Database = {
           rental_id: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           completed_at?: string | null
@@ -1686,6 +1736,7 @@ export type Database = {
           status: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content_id: string
           content_type: string
@@ -1722,6 +1773,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           claimed_at?: string | null
@@ -1751,6 +1803,7 @@ export type Database = {
           permission_id: string
           role_id: string
         }
+        ComputedFields: never
         Insert: {
           permission_id: string
           role_id: string
@@ -1784,6 +1837,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           description?: string | null
@@ -1812,6 +1866,7 @@ export type Database = {
           status: Database["public"]["Enums"]["content_status"]
           tv_show_id: string
         }
+        ComputedFields: never
         Insert: {
           cover_image_url?: string | null
           created_at?: string
@@ -1854,6 +1909,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           display_order?: number
@@ -1898,6 +1954,7 @@ export type Database = {
           title: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           content_id: string
           content_type: string
@@ -1960,6 +2017,7 @@ export type Database = {
           title: string
           type: Database["public"]["Enums"]["submission_type"]
         }
+        ComputedFields: never
         Insert: {
           description?: string | null
           file_url?: string | null
@@ -2006,6 +2064,7 @@ export type Database = {
           performed_by: string
           ticket_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string | null
@@ -2044,6 +2103,7 @@ export type Database = {
           ticket_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           author_id: string
           comment_text: string
@@ -2084,6 +2144,7 @@ export type Database = {
           updated_at: string | null
           user_message_template: string | null
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string | null
@@ -2134,6 +2195,7 @@ export type Database = {
           user_message: string
           user_type: string
         }
+        ComputedFields: never
         Insert: {
           assigned_team?: string | null
           assigned_to?: string | null
@@ -2197,6 +2259,7 @@ export type Database = {
           payment_id: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           amount: number
           created_at?: string | null
@@ -2237,6 +2300,7 @@ export type Database = {
           role_type: string
           tv_show_id: string
         }
+        ComputedFields: never
         Insert: {
           cast_crew_id: string
           character_name?: string | null
@@ -2263,8 +2327,6 @@ export type Database = {
           cast_info: string | null
           content_warnings: string[] | null
           continents: string[]
-          regions: string[]
-          territories: string[]
           created_at: string
           description: string | null
           director: string | null
@@ -2277,10 +2339,12 @@ export type Database = {
           price: number
           production_company: string | null
           rating: string | null
+          regions: string[]
           release_date: string | null
           slider_cover_url: string | null
           slug: string
           status: Database["public"]["Enums"]["content_status"]
+          territories: string[]
           thumbnail_url: string | null
           title: string
           trailer_url: string | null
@@ -2288,13 +2352,12 @@ export type Database = {
           uploaded_by: string | null
           viewer_discretion: string | null
         }
+        ComputedFields: never
         Insert: {
           age_restriction?: number | null
           cast_info?: string | null
           content_warnings?: string[] | null
           continents?: string[]
-          regions?: string[]
-          territories?: string[]
           created_at?: string
           description?: string | null
           director?: string | null
@@ -2307,10 +2370,12 @@ export type Database = {
           price?: number
           production_company?: string | null
           rating?: string | null
+          regions?: string[]
           release_date?: string | null
           slider_cover_url?: string | null
           slug: string
           status?: Database["public"]["Enums"]["content_status"]
+          territories?: string[]
           thumbnail_url?: string | null
           title: string
           trailer_url?: string | null
@@ -2323,8 +2388,6 @@ export type Database = {
           cast_info?: string | null
           content_warnings?: string[] | null
           continents?: string[]
-          regions?: string[]
-          territories?: string[]
           created_at?: string
           description?: string | null
           director?: string | null
@@ -2337,10 +2400,12 @@ export type Database = {
           price?: number
           production_company?: string | null
           rating?: string | null
+          regions?: string[]
           release_date?: string | null
           slider_cover_url?: string | null
           slug?: string
           status?: Database["public"]["Enums"]["content_status"]
+          territories?: string[]
           thumbnail_url?: string | null
           title?: string
           trailer_url?: string | null
@@ -2368,6 +2433,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           access_expires_at: string
           amount: number
@@ -2400,6 +2466,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auto_play?: boolean | null
           created_at?: string
@@ -2430,6 +2497,7 @@ export type Database = {
           created_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -2456,6 +2524,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           created_at?: string
@@ -2493,6 +2562,7 @@ export type Database = {
           updated_at: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -2507,7 +2577,7 @@ export type Database = {
           role?: Database["public"]["Enums"]["app_role"]
           role_id?: string | null
           updated_at?: string | null
-          user_id: string
+          user_id?: string
         }
         Relationships: [
           {
@@ -2518,6 +2588,49 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      user_watch_hour_totals: {
+        Row: {
+          completed_reward_blocks: number
+          credited_reward_minutes: number
+          credited_reward_value_kobo: number
+          last_watched_at: string | null
+          pending_reward_minutes: number
+          pending_reward_value_kobo: number
+          remaining_minutes: number
+          status: string
+          total_eligible_minutes: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          completed_reward_blocks?: number
+          credited_reward_minutes?: number
+          credited_reward_value_kobo?: number
+          last_watched_at?: string | null
+          pending_reward_minutes?: number
+          pending_reward_value_kobo?: number
+          remaining_minutes?: number
+          status?: string
+          total_eligible_minutes?: number
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          completed_reward_blocks?: number
+          credited_reward_minutes?: number
+          credited_reward_value_kobo?: number
+          last_watched_at?: string | null
+          pending_reward_minutes?: number
+          pending_reward_value_kobo?: number
+          remaining_minutes?: number
+          status?: string
+          total_eligible_minutes?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       wallet_transactions: {
         Row: {
@@ -2534,6 +2647,7 @@ export type Database = {
           user_id: string
           wallet_id: string
         }
+        ComputedFields: never
         Insert: {
           amount: number
           balance_after: number
@@ -2588,6 +2702,7 @@ export type Database = {
           user_id: string | null
           wallet_id: string
         }
+        ComputedFields: never
         Insert: {
           balance?: number
           created_at?: string
@@ -2628,6 +2743,7 @@ export type Database = {
           user_id: string
           video_duration: number | null
         }
+        ComputedFields: never
         Insert: {
           completed?: boolean | null
           content_id: string
@@ -2656,6 +2772,174 @@ export type Database = {
         }
         Relationships: []
       }
+      watch_hour_config: {
+        Row: {
+          content_exclusions: string[]
+          created_at: string
+          daily_reward_limit: number | null
+          daily_watch_minutes_limit: number | null
+          eligible_access_methods: string[]
+          eligible_content: string[]
+          id: string
+          monthly_reward_budget: number | null
+          notes: NonNullable<Json>
+          program_status: string
+          reward_amount_kobo: number
+          reward_minutes: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_exclusions?: string[]
+          created_at?: string
+          daily_reward_limit?: number | null
+          daily_watch_minutes_limit?: number | null
+          eligible_access_methods?: string[]
+          eligible_content?: string[]
+          id?: string
+          monthly_reward_budget?: number | null
+          notes?: NonNullable<Json>
+          program_status?: string
+          reward_amount_kobo?: number
+          reward_minutes?: number
+          updated_at?: string
+        }
+        Update: {
+          content_exclusions?: string[]
+          created_at?: string
+          daily_reward_limit?: number | null
+          daily_watch_minutes_limit?: number | null
+          eligible_access_methods?: string[]
+          eligible_content?: string[]
+          id?: string
+          monthly_reward_budget?: number | null
+          notes?: NonNullable<Json>
+          program_status?: string
+          reward_amount_kobo?: number
+          reward_minutes?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      watch_hour_reward_credits: {
+        Row: {
+          admin_id: string | null
+          created_at: string
+          credited_minutes: number
+          id: string
+          metadata: NonNullable<Json>
+          reference: string
+          remaining_minutes: number
+          reward_amount_kobo: number
+          reward_minutes: number
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          admin_id?: string | null
+          created_at?: string
+          credited_minutes?: number
+          id?: string
+          metadata?: NonNullable<Json>
+          reference: string
+          remaining_minutes?: number
+          reward_amount_kobo?: number
+          reward_minutes?: number
+          status?: string
+          user_id: string
+        }
+        Update: {
+          admin_id?: string | null
+          created_at?: string
+          credited_minutes?: number
+          id?: string
+          metadata?: NonNullable<Json>
+          reference?: string
+          remaining_minutes?: number
+          reward_amount_kobo?: number
+          reward_minutes?: number
+          status?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      watch_hour_sessions: {
+        Row: {
+          content_type: string
+          created_at: string
+          elapsed_seconds: number
+          eligible_minutes: number
+          ended_at: string | null
+          entitlement_type: string
+          episode_id: string | null
+          episode_number: number | null
+          id: string
+          movie_id: string | null
+          movie_title: string | null
+          rental_reference: string | null
+          reward_reference: string | null
+          season_id: string | null
+          season_number: number | null
+          session_id: string
+          started_at: string
+          status: string
+          tv_show_id: string | null
+          tv_show_title: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          content_type: string
+          created_at?: string
+          elapsed_seconds?: number
+          eligible_minutes?: number
+          ended_at?: string | null
+          entitlement_type?: string
+          episode_id?: string | null
+          episode_number?: number | null
+          id?: string
+          movie_id?: string | null
+          movie_title?: string | null
+          rental_reference?: string | null
+          reward_reference?: string | null
+          season_id?: string | null
+          season_number?: number | null
+          session_id: string
+          started_at?: string
+          status?: string
+          tv_show_id?: string | null
+          tv_show_title?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          content_type?: string
+          created_at?: string
+          elapsed_seconds?: number
+          eligible_minutes?: number
+          ended_at?: string | null
+          entitlement_type?: string
+          episode_id?: string | null
+          episode_number?: number | null
+          id?: string
+          movie_id?: string | null
+          movie_title?: string | null
+          rental_reference?: string | null
+          reward_reference?: string | null
+          season_id?: string | null
+          season_number?: number | null
+          session_id?: string
+          started_at?: string
+          status?: string
+          tv_show_id?: string | null
+          tv_show_title?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       webhook_events: {
         Row: {
           event_id: string
@@ -2665,6 +2949,7 @@ export type Database = {
           provider: string
           provider_event_id: string
         }
+        ComputedFields: never
         Insert: {
           event_id?: string
           event_type: string
@@ -2693,6 +2978,7 @@ export type Database = {
           rental_count: number | null
           total_revenue: number | null
         }
+        ComputedFields: never
         Insert: {
           content_id?: string | null
           content_type?: string | null
@@ -2742,9 +3028,10 @@ export type Database = {
           user_id: string | null
           user_name: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
-            foreignKey
+            foreignKeyName: "rental_intents_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -2773,6 +3060,7 @@ export type Database = {
           state: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Relationships: []
       }
     }
@@ -2780,6 +3068,10 @@ export type Database = {
       attach_referral: {
         Args: { p_code: string; p_referred_id: string }
         Returns: undefined
+      }
+      backfill_watch_hours_from_history: {
+        Args: { p_user_id: string }
+        Returns: number
       }
       calculate_season_upgrade_price: {
         Args: { p_season_id: string; p_user_id: string }
@@ -2799,7 +3091,14 @@ export type Database = {
         Returns: boolean
       }
       claim_reward_voucher: { Args: { p_voucher_id: string }; Returns: number }
-      cleanup_expired_payments: { Args: never; Returns: number }
+      cleanup_expired_payments: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      credit_user_watch_hours: {
+        Args: { p_admin_id?: string; p_reference?: string; p_user_id: string }
+        Returns: Json
+      }
       credit_wallet: {
         Args: {
           p_amount: number
@@ -2835,14 +3134,20 @@ export type Database = {
         Args: { p_skew_minutes?: number }
         Returns: number
       }
-      expire_rentals: { Args: never; Returns: number }
+      expire_rentals: { Args: Record<PropertyKey, never>; Returns: number }
       fail_stale_paystack_rental_intents: {
         Args: { p_age_minutes?: number }
         Returns: number
       }
-      get_creator_dashboard: { Args: never; Returns: Json }
-      get_current_user_profile: { Args: never; Returns: string }
-      get_my_referral_code: { Args: never; Returns: string }
+      get_creator_dashboard: { Args: Record<PropertyKey, never>; Returns: Json }
+      get_current_user_profile: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      get_my_referral_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       get_season_episode_count: {
         Args: { season_id_param: string }
         Returns: number
@@ -2936,6 +3241,26 @@ export type Database = {
         }
         Returns: string
       }
+      record_watch_hour_session: {
+        Args: {
+          p_content_type: string
+          p_elapsed_seconds: number
+          p_eligible_minutes: number
+          p_entitlement_type?: string
+          p_episode_id?: string
+          p_episode_number?: number
+          p_movie_id?: string
+          p_movie_title?: string
+          p_rental_reference?: string
+          p_season_id?: string
+          p_season_number?: number
+          p_session_id: string
+          p_tv_show_id?: string
+          p_tv_show_title?: string
+          p_user_id: string
+        }
+        Returns: string
+      }
       reward_credit_wallet: {
         Args: {
           p_amount: number
@@ -2946,6 +3271,32 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      sync_all_user_watch_hour_totals: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      sync_user_watch_hour_totals: {
+        Args: { p_user_id: string }
+        Returns: {
+          completed_reward_blocks: number
+          credited_reward_minutes: number
+          credited_reward_value_kobo: number
+          last_watched_at: string | null
+          pending_reward_minutes: number
+          pending_reward_value_kobo: number
+          remaining_minutes: number
+          status: string
+          total_eligible_minutes: number
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "user_watch_hour_totals"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       update_user_role: {
         Args: {
