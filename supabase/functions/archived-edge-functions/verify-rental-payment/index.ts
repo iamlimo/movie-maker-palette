@@ -15,10 +15,27 @@ serve(async (req) => {
   }
 
   try {
+    const authorization = req.headers.get('authorization');
+    const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+    if (!token) {
+      return new Response(
+        JSON.stringify({ error: 'Authentication required' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
     const supabase = createClient(
       Deno.env.get('SUPABASE_URL') ?? '',
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
     );
+
+    const { data: authData, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authData.user) {
+      return new Response(
+        JSON.stringify({ error: 'Authentication required' }),
+        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
 
     // Parse request - can be GET or POST
     let body: VerifyRentalPaymentRequest = { rentalId: '' };
@@ -64,6 +81,21 @@ serve(async (req) => {
       );
     }
 
+    if (rental.user_id !== authData.user.id) {
+      const { data: roleRows } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', authData.user.id);
+      const allowedStaffRoles = new Set(['super_admin', 'admin', 'support', 'accounting']);
+      const isStaff = (roleRows ?? []).some((row) => allowedStaffRoles.has(row.role));
+      if (!isStaff) {
+        return new Response(
+          JSON.stringify({ error: 'Rental not found' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+
     // If rental is already completed, return success
     if (rental.status === 'completed') {
       return new Response(
@@ -94,6 +126,13 @@ serve(async (req) => {
             message: 'Payment pending - no reference found'
           }),
           { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      if (reference && reference !== payment.paystack_reference) {
+        return new Response(
+          JSON.stringify({ error: 'Invalid payment reference' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 

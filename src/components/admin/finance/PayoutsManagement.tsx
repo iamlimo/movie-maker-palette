@@ -181,17 +181,22 @@ export const PayoutsManagement = () => {
   };
 
   const exportPayouts = () => {
-    const csvData = payouts.map(payout => [
+    const headers = ['Payout ID', 'Producer Email', 'Amount', 'Status', 'Created', 'Paid Date'];
+    const csvCell = (value: unknown) => {
+      const text = value === null || value === undefined ? '' : String(value);
+      const safeText = /^[\u0000-\u0020]*[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safeText.replace(/"/g, '""')}"`;
+    };
+    const rows = payouts.map(payout => [
       payout.payout_id,
       payout.producer_email,
       payout.amount,
       payout.status,
       payout.created_at,
       payout.payout_date || 'N/A'
-    ]).map(row => row.join(',')).join('\n');
-
-    const headers = 'Payout ID,Producer Email,Amount,Status,Created,Paid Date\n';
-    const blob = new Blob([headers + csvData], { type: 'text/csv' });
+    ]);
+    const csvContent = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.setAttribute('hidden', '');

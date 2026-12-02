@@ -185,7 +185,10 @@ const fetchUserProfile = async (userId: string, currentSession?: Session | null)
 
       if (profileData) {
         console.log('Profile fetched successfully:', profileData.name);
-        setProfile(profileData);
+        setProfile({
+          ...profileData,
+          gender: profileData.gender === 'male' || profileData.gender === 'female' ? profileData.gender : null,
+        });
       }
 
       // 🌟 NEW HYBRID RBAC OVERLAY: Check JWT Claims metadata first for speed and safety

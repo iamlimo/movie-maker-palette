@@ -383,16 +383,14 @@ export default function Rentals() {
       ]),
     ];
 
+    const csvCell = (cell: unknown) => {
+      const value = cell === null || cell === undefined ? "" : String(cell);
+      const safeValue = /^[\u0000-\u0020]*[=+\-@]/.test(value) ? `'${value}` : value;
+      return `"${safeValue.replace(/"/g, '""')}"`;
+    };
     const csvContent = csv
-      .map((row) =>
-        row
-          .map((cell) => {
-            const value = cell === null || cell === undefined ? "" : String(cell);
-            return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
-          })
-          .join(","),
-      )
-      .join("\n");
+      .map((row) => row.map(csvCell).join(","))
+      .join("\r\n");
     const blob = new Blob([csvContent], { type: "text/csv" });
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement("a");

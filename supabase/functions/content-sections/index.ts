@@ -6,6 +6,36 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+function sanitizeAssignment(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid content assignment');
+  }
+  const record = value as Record<string, unknown>;
+  const contentId = record.content_id;
+  const contentType = record.content_type;
+  const sectionId = record.section_id;
+  const displayOrder = record.display_order;
+  if (typeof contentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(contentId)) {
+    throw new Error('Invalid content identifier');
+  }
+  if (contentType !== 'movie' && contentType !== 'tv_show') {
+    throw new Error('Invalid content type');
+  }
+  if (typeof sectionId !== 'string' || !/^[0-9a-f-]{36}$/i.test(sectionId)) {
+    throw new Error('Invalid section identifier');
+  }
+  if (displayOrder !== undefined && (!Number.isInteger(displayOrder) || Number(displayOrder) < 0)) {
+    throw new Error('Invalid display order');
+  }
+
+  return {
+    content_id: contentId,
+    content_type: contentType,
+    section_id: sectionId,
+    ...(displayOrder === undefined ? {} : { display_order: displayOrder }),
+  };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -70,7 +100,9 @@ serve(async (req) => {
 
       case 'POST':
         // Handle both array and single object
-        const dataToInsert = Array.isArray(requestData) ? requestData : [requestData];
+        const assignments = Array.isArray(requestData) ? requestData : [requestData];
+        if (assignments.length > 500) throw new Error('Too many content assignments');
+        const dataToInsert = assignments.map(sanitizeAssignment);
         
         const { data: newAssignments, error: createError } = await supabaseClient
           .from('content_sections')
@@ -90,6 +122,12 @@ serve(async (req) => {
         const { reorder } = requestData;
         
         if (reorder && Array.isArray(reorder)) {
+          if (reorder.length > 500 || reorder.some((item: any) =>
+            !item || typeof item.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(item.id) ||
+            !Number.isInteger(item.display_order) || item.display_order < 0
+          )) {
+            throw new Error('Invalid content reorder data');
+          }
           // Bulk reorder
           const updates = reorder.map((item: any) => 
             supabaseClient

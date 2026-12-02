@@ -325,6 +325,33 @@ function buildContentFields(contentId: string, contentType: RentalContentType) {
   };
 }
 
+function isUuid(value: string) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+async function getRentalContentPrice(
+  supabase: ReturnType<typeof createClient>,
+  contentId: string,
+  contentType: RentalContentType,
+): Promise<number | null> {
+  const table = contentType === "movie" ? "movies" : contentType === "season" ? "seasons" : "episodes";
+  const { data, error } = await supabase
+    .from(table)
+    .select("price, status")
+    .eq("id", contentId)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!data || data.status !== "approved") return null;
+
+  const price = Number(data.price);
+  if (!Number.isFinite(price) || price < 0 || !Number.isSafeInteger(Math.round(price))) {
+    throw new Error("Stored rental price is invalid");
+  }
+
+  return Math.round(price);
+}
+
 async function createWalletRental(
   supabase: ReturnType<typeof createClient>,
   input: {
@@ -685,6 +712,17 @@ serve(async (req: Request) => {
       SUPABASE_SERVICE_ROLE_KEY,
     );
 
+    const authorization = req.headers.get("authorization");
+    const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
+    if (!token) {
+      return createResponse({ error: "Authentication required" }, 401, origin);
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authData.user) {
+      return createResponse({ error: "Authentication required" }, 401, origin);
+    }
+
     let body: ProcessRentalRequest;
     try {
       body = await req.json();
@@ -693,14 +731,36 @@ serve(async (req: Request) => {
       return createResponse({ error: "Invalid request body" }, 400, origin);
     }
 
-    const { userId, contentId, contentType, price, paymentMethod, referralCode, platform } = body;
-    console.log(`[${requestId}] 📦 Request: userId=${userId}, contentId=${contentId}, contentType=${contentType}, price=${price}, method=${paymentMethod}, platform=${platform ?? 'unknown'}`);
+    const {
+      userId: requestedUserId,
+      contentId,
+      contentType,
+      paymentMethod,
+      referralCode,
+      platform,
+    } = body;
+    const userId = authData.user.id;
+
+    if (requestedUserId && requestedUserId !== userId) {
+      return createResponse({ error: "You can only rent content for your own account" }, 403, origin);
+    }
+
+    console.log(`[${requestId}] 📦 Request: userId=${userId}, contentId=${contentId}, contentType=${contentType}, method=${paymentMethod}, platform=${platform ?? 'unknown'}`);
     
     const normalizedType = normalizeContentType(contentType);
 
-    if (!userId || !contentId || !normalizedType || typeof price !== "number" || !paymentMethod) {
-      console.error(`[${requestId}] ❌ Missing required fields: userId=${userId}, contentId=${contentId}, normalizedType=${normalizedType}, price=${price}, paymentMethod=${paymentMethod}`);
+    if (!contentId || !isUuid(contentId) || !normalizedType || !paymentMethod) {
+      console.error(`[${requestId}] ❌ Missing or invalid required fields: contentId=${contentId}, normalizedType=${normalizedType}, paymentMethod=${paymentMethod}`);
       return createResponse({ error: "Missing required fields" }, 400, origin);
+    }
+
+    if (paymentMethod !== "wallet" && paymentMethod !== "paystack") {
+      return createResponse({ error: "Unsupported payment method" }, 400, origin);
+    }
+
+    const price = await getRentalContentPrice(supabase, contentId, normalizedType);
+    if (price === null) {
+      return createResponse({ error: "Content is unavailable for rental" }, 404, origin);
     }
 
     console.log(`[${requestId}] 🔍 Checking for existing rental access...`);

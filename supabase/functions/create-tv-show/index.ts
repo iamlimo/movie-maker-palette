@@ -3,6 +3,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.56.0";
 import { corsHeaders } from "../_shared/cors.ts";
 import { authenticateUser } from "../_shared/auth.ts";
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "webm", "mkv"]);
+const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
 // Helper function to get file extension and MIME type
 function getContentTypeFromFile(file: File): string {
   if (file.type) return file.type;
@@ -17,11 +22,14 @@ function getContentTypeFromFile(file: File): string {
     case 'webp':
       return 'image/webp';
     case 'mp4':
+    case 'm4v':
       return 'video/mp4';
     case 'mov':
       return 'video/quicktime';
     case 'mkv':
       return 'video/x-matroska';
+    case 'webm':
+      return 'video/webm';
     default:
       return 'application/octet-stream';
   }
@@ -29,15 +37,19 @@ function getContentTypeFromFile(file: File): string {
 
 // Helper function to validate file types
 function validateFileType(file: File, expectedType: 'image' | 'video'): boolean {
-  const contentType = getContentTypeFromFile(file);
-  
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  const contentType = getContentTypeFromFile(file).toLowerCase();
+
   if (expectedType === 'image') {
-    return contentType.startsWith('image/');
-  } else if (expectedType === 'video') {
-    return contentType.startsWith('video/');
+    return IMAGE_EXTENSIONS.has(extension) && IMAGE_MIME_TYPES.has(contentType);
   }
-  
-  return false;
+
+  return VIDEO_EXTENSIONS.has(extension) && contentType.startsWith('video/');
+}
+
+function safeUploadName(file: File): string {
+  const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+  return `${crypto.randomUUID()}.${extension}`;
 }
 
 // Safe JSON array parsing for geographic fields
@@ -106,9 +118,12 @@ serve(async (req) => {
     const price = priceNaira > 0 ? Math.round(priceNaira * 100) : 0;
     
     // Extract files and URLs (new upload flow)
-    const posterFile = formData.get('poster') as File;
-    const bannerFile = formData.get('banner') as File;
-    const trailerFile = formData.get('trailer') as File;
+    const posterValue = formData.get('poster');
+    const bannerValue = formData.get('banner');
+    const trailerValue = formData.get('trailer');
+    const posterFile = posterValue instanceof File ? posterValue : null;
+    const bannerFile = bannerValue instanceof File ? bannerValue : null;
+    const trailerFile = trailerValue instanceof File ? trailerValue : null;
     const posterUrl = formData.get('poster_url') as string;
     const bannerUrl = formData.get('banner_url') as string;
     const trailerUrl = formData.get('trailer_url') as string;
@@ -126,6 +141,14 @@ serve(async (req) => {
           error: 'Title, poster and at least one territory are required'
         }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const uploadedFiles = [posterFile, bannerFile, trailerFile].filter((file): file is File => file !== null);
+    if (uploadedFiles.some((file) => file.size > MAX_UPLOAD_BYTES)) {
+      return new Response(
+        JSON.stringify({ success: false, error: 'Each upload must be no larger than 50 MB' }),
+        { status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -150,7 +173,14 @@ serve(async (req) => {
         );
       }
 
-      const posterFileName = `${crypto.randomUUID()}-${posterFile.name}`;
+      if (posterFile.size <= 0) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Poster file is empty' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const posterFileName = safeUploadName(posterFile);
       const posterContentType = getContentTypeFromFile(posterFile);
       const posterArrayBuffer = await posterFile.arrayBuffer();
       const posterUint8Array = new Uint8Array(posterArrayBuffer);
@@ -189,7 +219,7 @@ serve(async (req) => {
         console.error('Banner validation failed, using poster as fallback');
         finalBannerUrl = finalPosterUrl;
       } else {
-        const bannerFileName = `${crypto.randomUUID()}-${bannerFile.name}`;
+        const bannerFileName = safeUploadName(bannerFile);
         const bannerContentType = getContentTypeFromFile(bannerFile);
         const bannerArrayBuffer = await bannerFile.arrayBuffer();
         const bannerUint8Array = new Uint8Array(bannerArrayBuffer);
@@ -225,7 +255,7 @@ serve(async (req) => {
       if (!validateFileType(trailerFile, 'video')) {
         console.error('Trailer validation failed, skipping trailer upload');
       } else {
-        const trailerFileName = `${crypto.randomUUID()}-${trailerFile.name}`;
+        const trailerFileName = safeUploadName(trailerFile);
         const trailerContentType = getContentTypeFromFile(trailerFile);
         const trailerArrayBuffer = await trailerFile.arrayBuffer();
         const trailerUint8Array = new Uint8Array(trailerArrayBuffer);

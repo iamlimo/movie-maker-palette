@@ -367,15 +367,7 @@ export default function CreateTicket() {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
             },
-            body: JSON.stringify({
-              ticketId: ticket.id,
-              ticketNumber: ticket.ticket_number,
-              userId: selectedUser.id,
-              userEmail: selectedUser.email,
-              ticketTitle: title,
-              ticketPriority: priority,
-              userMessage,
-            }),
+            body: JSON.stringify({ ticketId: ticket.id }),
           }
         );
 

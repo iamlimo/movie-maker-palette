@@ -201,7 +201,7 @@ export const TVShowCreator = () => {
         }));
 
         if (availabilityRows.length > 0) {
-          const { error: availabilityError } = await untypedSupabase
+          const { error: availabilityError } = await supabase
             .from('content_availability')
             .insert(availabilityRows);
           if (availabilityError) throw availabilityError;
