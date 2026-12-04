@@ -24,6 +24,7 @@ import ResetPassword from "./pages/ResetPassword";
 import NotFound from "./pages/NotFound";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/react";
+import { WhatsAppSupportButton } from "@/components/WhatsAppSupportButton";
 
 const Profile = lazy(() => import("./pages/Profile"));
 const Rewards = lazy(() => import("./pages/Rewards"));
@@ -459,8 +460,7 @@ function AppContent() {
         </Suspense>
       </MobileRouteAnimator>
       <BottomNav />
-      {!Capacitor.isNativePlatform() && <OfflineSyncStatus />}
-      {/* PWA offline sync - disabled on native */}
+      <WhatsAppSupportButton />
     </>
   );
 }

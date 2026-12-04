@@ -1,5 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { Browser } from '@capacitor/browser';
+import { usePlatform } from '@/hooks/usePlatform';
+import { WHATSAPP_URL } from '@/components/WhatsAppSupportButton';
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -17,6 +20,7 @@ import {
   CircleHelp,
   LogOut,
   Gift,
+  MessageCircle,
 } from 'lucide-react';
 
 interface ProfileSidebarProps {
@@ -48,6 +52,8 @@ export function ProfileSidebar({
   onSignOut,
   isSigningOut = false
 }: ProfileSidebarProps) {
+  const { isNative } = usePlatform();
+  
   return (
     <div className={cn(
       "flex flex-col bg-card border-r border-border transition-all duration-300",
@@ -143,6 +149,31 @@ export function ProfileSidebar({
             </div>
           )}
         </Link>
+
+        {/* WhatsApp Chat Button - Native Only */}
+        {isNative && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => Browser.open({ url: WHATSAPP_URL })}
+            className={cn(
+              "w-full justify-start text-muted-foreground hover:text-foreground hover:bg-secondary",
+              isCollapsed ? "px-2" : "px-3",
+            )}
+            aria-label="Chat with us on WhatsApp: Complaints or requests"
+          >
+            <MessageCircle
+              size={18}
+              className={cn("flex-shrink-0 text-[#25D366]", !isCollapsed && "mr-3")}
+            />
+            {!isCollapsed && (
+              <div className="flex-1 text-left">
+                <div className="font-medium">Chat with us on WhatsApp</div>
+                <div className="text-xs text-muted-foreground">Complaints or requests</div>
+              </div>
+            )}
+          </Button>
+        )}
 
         <div className="my-3 border-t border-border" />
         
