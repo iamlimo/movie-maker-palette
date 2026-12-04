@@ -189,6 +189,11 @@ const AddMovieNew = () => {
     setIsSubmitting(true);
 
     try {
+      const untypedSupabase = supabase as unknown as {
+        from: (table: string) => any;
+        rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
+      };
+
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('User not authenticated');
 
@@ -223,11 +228,6 @@ const AddMovieNew = () => {
       }
 
       // Map content to creator (RPC)
-      const untypedSupabase = supabase as unknown as {
-        from: (table: string) => any;
-        rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: unknown }>;
-      };
-
       const { error: mapError } = await untypedSupabase.rpc(
         'map_content_to_creator',
         {

@@ -3,6 +3,32 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.56.0";
 import { corsHeaders } from "../_shared/cors.ts";
 import { authenticateUser } from "../_shared/auth.ts";
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const VIDEO_EXTENSIONS = new Set(["mp4", "m4v", "mov", "webm", "mkv"]);
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function safeExtension(file: File, kind: "image" | "video"): string | null {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const allowedExtensions = kind === "image" ? IMAGE_EXTENSIONS : VIDEO_EXTENSIONS;
+  if (!allowedExtensions.has(extension)) return null;
+
+  const mimeType = file.type.toLowerCase();
+  if (kind === "image" && mimeType && !IMAGE_MIME_TYPES.has(mimeType)) return null;
+  if (kind === "video" && mimeType && mimeType !== "application/octet-stream" && !mimeType.startsWith("video/")) return null;
+
+  return extension;
+}
+
+function contentTypeFor(file: File, extension: string, kind: "image" | "video") {
+  if (file.type) return file.type;
+  if (kind === "image") return extension === "jpg" || extension === "jpeg" ? "image/jpeg" : `image/${extension}`;
+  if (extension === "mov") return "video/quicktime";
+  if (extension === "mkv") return "video/x-matroska";
+  if (extension === "webm") return "video/webm";
+  return "video/mp4";
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -32,13 +58,30 @@ serve(async (req) => {
     const description = formData.get('description') as string;
     const duration = parseInt(formData.get('duration') as string || '0');
     const price = parseFloat(formData.get('price') as string || '0');
-    const videoFile = formData.get('video') as File;
-    const thumbnailFile = formData.get('thumbnail') as File;
+    const videoEntry = formData.get('video');
+    const thumbnailEntry = formData.get('thumbnail');
+    const videoFile = videoEntry instanceof File ? videoEntry : null;
+    const thumbnailFile = thumbnailEntry instanceof File ? thumbnailEntry : null;
 
     if (!seasonId || !episodeNumber || !title || !videoFile || !thumbnailFile) {
       return new Response(
         JSON.stringify({ error: 'Season ID, episode number, title, video, and thumbnail are required' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+
+    const videoExtension = safeExtension(videoFile, "video");
+    const thumbnailExtension = safeExtension(thumbnailFile, "image");
+    if (!videoExtension || !thumbnailExtension) {
+      return new Response(
+        JSON.stringify({ error: 'Use MP4, MOV, WebM, or MKV video and JPEG, PNG, or WebP thumbnails' }),
+        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
+    if (videoFile.size <= 0 || videoFile.size > MAX_UPLOAD_BYTES || thumbnailFile.size <= 0 || thumbnailFile.size > MAX_UPLOAD_BYTES) {
+      return new Response(
+        JSON.stringify({ error: 'Each upload must be no larger than 50 MB' }),
+        { status: 413, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
@@ -75,10 +118,10 @@ serve(async (req) => {
     let thumbnailUrl = '';
 
     // Upload video to tv-episodes bucket (private)
-    const videoFileName = `${crypto.randomUUID()}-${videoFile.name}`;
+    const videoFileName = `${crypto.randomUUID()}.${videoExtension}`;
     const { data: videoData, error: videoError } = await supabase.storage
       .from('tv-episodes')
-      .upload(videoFileName, videoFile);
+      .upload(videoFileName, videoFile, { contentType: contentTypeFor(videoFile, videoExtension, "video") });
 
     if (videoError) {
       console.error('Video upload error:', videoError);
@@ -91,10 +134,10 @@ serve(async (req) => {
     videoUrl = `${Deno.env.get('SUPABASE_URL')}/storage/v1/object/tv-episodes/${videoData.path}`;
 
     // Upload thumbnail to episode-thumbnails bucket (public)
-    const thumbnailFileName = `${crypto.randomUUID()}-${thumbnailFile.name}`;
+    const thumbnailFileName = `${crypto.randomUUID()}.${thumbnailExtension}`;
     const { data: thumbnailData, error: thumbnailError } = await supabase.storage
       .from('episode-thumbnails')
-      .upload(thumbnailFileName, thumbnailFile);
+      .upload(thumbnailFileName, thumbnailFile, { contentType: contentTypeFor(thumbnailFile, thumbnailExtension, "image") });
 
     if (thumbnailError) {
       console.error('Thumbnail upload error:', thumbnailError);

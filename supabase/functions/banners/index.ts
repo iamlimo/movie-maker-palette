@@ -6,6 +6,45 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+const bannerFields = new Set([
+  'title', 'subtitle', 'image_url', 'cta_text', 'cta_link', 'display_order', 'is_visible',
+]);
+
+function sanitizeBannerFields(value: unknown, requireTitle = false) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid banner data');
+  }
+
+  const record = value as Record<string, unknown>;
+  const result = Object.fromEntries(
+    Object.entries(record).filter(([key]) => bannerFields.has(key)),
+  );
+
+  for (const key of ['title', 'subtitle', 'image_url', 'cta_text', 'cta_link']) {
+    const field = result[key];
+    if (field !== undefined && field !== null && typeof field !== 'string') {
+      throw new Error(`Invalid banner ${key}`);
+    }
+    if (typeof field === 'string' && field.length > 2048) {
+      throw new Error(`Banner ${key} is too long`);
+    }
+  }
+  if (requireTitle && (typeof result.title !== 'string' || !result.title.trim() || result.title.length > 200)) {
+    throw new Error('A valid banner title is required');
+  }
+  if (result.title !== undefined && (typeof result.title !== 'string' || !result.title.trim() || result.title.length > 200)) {
+    throw new Error('A valid banner title is required');
+  }
+  if (result.display_order !== undefined && (!Number.isInteger(result.display_order) || Number(result.display_order) < 0)) {
+    throw new Error('Invalid banner display order');
+  }
+  if (result.is_visible !== undefined && typeof result.is_visible !== 'boolean') {
+    throw new Error('Invalid banner visibility');
+  }
+
+  return result;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -62,7 +101,7 @@ serve(async (req) => {
         const createData = await req.json();
         const { data: newBanner, error: createError } = await supabaseClient
           .from('banners')
-          .insert(createData)
+          .insert(sanitizeBannerFields(createData, true))
           .select()
           .single();
 
@@ -77,7 +116,12 @@ serve(async (req) => {
         
         if (updateData.reorder && Array.isArray(updateData.reorder)) {
           // Bulk reorder
-          const updates = updateData.reorder.map((item: any) => 
+          if (updateData.reorder.length > 500 || updateData.reorder.some((item: any) =>
+            !item || typeof item.id !== 'string' || !Number.isInteger(item.display_order) || item.display_order < 0
+          )) {
+            throw new Error('Invalid banner reorder data');
+          }
+          const updates = updateData.reorder.map((item: any) =>
             supabaseClient
               .from('banners')
               .update({ display_order: item.display_order })
@@ -98,7 +142,7 @@ serve(async (req) => {
           // Single update
           const { data: updatedBanner, error: updateError } = await supabaseClient
             .from('banners')
-            .update(updateData)
+            .update(sanitizeBannerFields(updateData))
             .eq('id', bannerId)
             .select()
             .single();

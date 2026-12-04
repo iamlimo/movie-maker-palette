@@ -6,6 +6,30 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+const sectionFields = new Set(['title', 'subtitle', 'display_order', 'is_visible']);
+
+function sanitizeSectionFields(value: unknown) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Invalid section data');
+  }
+  const result = Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).filter(([key]) => sectionFields.has(key)),
+  );
+  if (result.title !== undefined && (typeof result.title !== 'string' || !result.title.trim() || result.title.length > 200)) {
+    throw new Error('Invalid section title');
+  }
+  if (result.subtitle !== undefined && result.subtitle !== null && (typeof result.subtitle !== 'string' || result.subtitle.length > 1000)) {
+    throw new Error('Invalid section subtitle');
+  }
+  if (result.display_order !== undefined && (!Number.isInteger(result.display_order) || Number(result.display_order) < 0)) {
+    throw new Error('Invalid section display order');
+  }
+  if (result.is_visible !== undefined && typeof result.is_visible !== 'boolean') {
+    throw new Error('Invalid section visibility');
+  }
+  return result;
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
@@ -99,7 +123,7 @@ serve(async (req) => {
       case 'POST':
         const { data: newSection, error: createError } = await supabaseClient
           .from('sections')
-          .insert(requestBody)
+          .insert(sanitizeSectionFields(requestBody))
           .select()
           .single();
 
@@ -110,7 +134,8 @@ serve(async (req) => {
 
       case 'PUT':
         if (!sectionId) throw new Error('Section ID required');
-        const { id, ...updateData } = requestBody;
+        const { id, ...sectionUpdate } = requestBody;
+        const updateData = sanitizeSectionFields(sectionUpdate);
         const { data: updatedSection, error: updateError } = await supabaseClient
           .from('sections')
           .update(updateData)

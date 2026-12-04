@@ -15,24 +15,53 @@ serve(async (req: Request) => {
   }
 
   try {
-    const { action, rentalPaymentId } = await req.json();
-    
-    // Validate environment variables
     const paystackKey = Deno.env.get('PAYSTACK_SECRET_KEY');
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
 
-    if (!paystackKey) {
-      throw new Error('PAYSTACK_SECRET_KEY environment variable not configured');
-    }
-    if (!supabaseUrl) {
-      throw new Error('SUPABASE_URL environment variable not configured');
-    }
-    if (!supabaseServiceKey) {
-      throw new Error('SUPABASE_SERVICE_ROLE_KEY environment variable not configured');
+    if (!paystackKey || !supabaseUrl || !supabaseServiceKey) {
+      console.error('Payment sync is missing server configuration');
+      return new Response(JSON.stringify({ error: 'Payment sync is unavailable' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 500,
+      });
     }
 
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
+    const authorization = req.headers.get('authorization');
+    const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : '';
+    if (!token) {
+      return new Response(JSON.stringify({ error: 'Authentication required' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      });
+    }
+
+    const { data: authData, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authData.user) {
+      return new Response(JSON.stringify({ error: 'Authentication required' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 401,
+      });
+    }
+
+    const { data: roleRows } = await supabase
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', authData.user.id);
+    const staffRoles = new Set(['super_admin', 'admin', 'support', 'sales', 'accounting']);
+    const isStaff = (roleRows ?? []).some((row) => staffRoles.has(row.role));
+
+    let requestBody: { action?: string; rentalPaymentId?: string };
+    try {
+      requestBody = await req.json();
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid request body' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 400,
+      });
+    }
+    const { action, rentalPaymentId } = requestBody;
 
     let result = {
       synced: 0,
@@ -41,15 +70,26 @@ serve(async (req: Request) => {
     };
 
     if (action === 'verify_single' && rentalPaymentId) {
-      // Verify a single payment
-      const { data: payment, error } = await supabase
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rentalPaymentId)) {
+        return new Response(JSON.stringify({ error: 'Invalid payment identifier' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          status: 400,
+        });
+      }
+
+      let paymentQuery = supabase
         .from('rental_payments')
         .select('*')
-        .eq('id', rentalPaymentId)
-        .single();
+        .eq('id', rentalPaymentId);
+      if (!isStaff) paymentQuery = paymentQuery.eq('user_id', authData.user.id);
+      const { data: payment, error } = await paymentQuery.maybeSingle();
 
-      if (error) throw error;
-      if (!payment) throw new Error('Payment not found');
+      if (error || !payment) {
+        return new Response(JSON.stringify({ error: 'Payment not found' }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          status: 404,
+        });
+      }
 
       const transaction = await fetchPaystackTransaction(
         payment.paystack_reference,
@@ -89,7 +129,7 @@ serve(async (req: Request) => {
 
         result.anomalies_detected = anomalies.length;
       }
-    } else if (action === 'sync_all') {
+    } else if (action === 'sync_all' && isStaff) {
       // Sync all pending payments (max 100 at a time)
       const { data: pendingPayments, error } = await supabase
         .from('rental_payments')
@@ -149,8 +189,16 @@ serve(async (req: Request) => {
           );
         }
       }
+    } else if (action === 'sync_all') {
+      return new Response(JSON.stringify({ error: 'Staff access required' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 403,
+      });
     } else {
-      throw new Error('Invalid action. Use "verify_single" or "sync_all"');
+      return new Response(JSON.stringify({ error: 'Invalid action' }), {
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        status: 400,
+      });
     }
 
     return new Response(JSON.stringify(result), {
@@ -158,16 +206,16 @@ serve(async (req: Request) => {
       status: 200,
     });
   } catch (error) {
-    console.error('Error:', error);
+    console.error('Payment sync failed:', error);
     return new Response(
       JSON.stringify({
-        error: error.message,
+        error: 'Unable to sync payment records',
         synced: 0,
         anomalies_detected: 0,
       }),
       {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        status: 400,
+        status: 500,
       }
     );
   }
