@@ -160,7 +160,7 @@ export function ProfileSidebar({
               "w-full justify-start text-muted-foreground hover:text-foreground hover:bg-secondary",
               isCollapsed ? "px-2" : "px-3",
             )}
-            aria-label="Chat with us on WhatsApp: Complaints or requests"
+            aria-label="Chat with us: Complaints or requests"
           >
             <MessageCircle
               size={18}
@@ -168,7 +168,7 @@ export function ProfileSidebar({
             />
             {!isCollapsed && (
               <div className="flex-1 text-left">
-                <div className="font-medium">Chat with us on WhatsApp</div>
+                <div className="font-medium">Chat with us</div>
                 <div className="text-xs text-muted-foreground">Complaints or requests</div>
               </div>
             )}
