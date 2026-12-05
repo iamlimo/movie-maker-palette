@@ -59,6 +59,30 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
+  const playbackRetryCountRef = useRef(0);
+
+  const retryPlayback = () => {
+    const media = videoRef.current;
+    if (!media) return;
+
+    playbackRetryCountRef.current += 1;
+    if (playbackRetryCountRef.current > 2) {
+      setPlaybackError(
+        "Video unavailable. This video could not be loaded due to a network or server limitation.",
+      );
+      return;
+    }
+
+    setIsReady(false);
+    try {
+      media.load();
+      window.setTimeout(() => {
+        media.play().catch(() => {});
+      }, 500);
+    } catch {
+      setPlaybackError("Video unavailable. The playback stream could not be restarted.");
+    }
+  };
 
   const markReadyIfMediaIsLive = () => {
     const media = videoRef.current;
@@ -97,18 +121,8 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
         const media = videoRef.current;
         markReadyIfMediaIsLive();
 
-        if (!readyRef.current && media) {
-          try {
-            media.pause();
-            media.removeAttribute("src");
-            media.load();
-          } catch (e) {}
-        }
-
         if (!readyRef.current) {
-          setPlaybackError(
-            "Video unavailable. Playback timed out while loading the stream.",
-          );
+          retryPlayback();
         }
       }, 30000);
     };
@@ -116,11 +130,9 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
     const mediaEl = videoRef.current;
     const handleMediaError = () => {
       console.error("[NativeVideoPlayer] Core media playback error encountered");
-      setPlaybackError(
-        "Video unavailable. This video could not be loaded due to a network or server limitation.",
-      );
       readyRef.current = false;
       clearWatchdog();
+      retryPlayback();
     };
 
     if (mediaEl) {
@@ -420,7 +432,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
           playsInline
           controls
           muted={false}
-          preload="metadata"
+          preload="auto"
           poster={poster ?? undefined}
           className="h-full w-full object-cover"
           onLoadedMetadata={async () => {
@@ -453,9 +465,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
           onPlay={() => setIsPlaying(true)}
           onPause={() => setIsPlaying(false)}
           onError={() => {
-            setPlaybackError(
-              "Video unavailable. This video could not be loaded due to a network or server limitation.",
-            );
+            retryPlayback();
           }}
           onEnded={() => setIsPlaying(false)}
           style={{
