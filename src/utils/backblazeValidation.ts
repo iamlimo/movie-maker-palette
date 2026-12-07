@@ -10,7 +10,7 @@ export const validateBackblazeUrl = (url: string): boolean => {
   const isB2Url = url.includes('backblazeb2.com') || url.includes('b2cdn.com');
   
   // Check if it's a valid file path with video extension
-  const validExtensions = ['.mp4', '.mov', '.avi', '.mkv', '.webm', '.flv', '.wmv'];
+  const validExtensions = ['.mp4', '.mov', '.m4v'];
   const hasValidExtension = validExtensions.some(ext => url.toLowerCase().endsWith(ext));
   
   // Must be either a B2 URL or a valid file path

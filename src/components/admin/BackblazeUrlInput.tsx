@@ -27,7 +27,7 @@ const BackblazeUrlInput = ({
     if (!url) return false;
 
     const cleanedUrl = url.trim();
-    const validExtensions = ['.mp4', '.mov', '.avi', '.mkv', '.webm'];
+    const validExtensions = ['.mp4', '.mov', '.m4v'];
 
     const getPathname = (value: string) => {
       try {
@@ -111,7 +111,7 @@ const BackblazeUrlInput = ({
           <Alert variant="destructive">
             <XCircle className="h-4 w-4" />
             <AlertDescription>
-              Invalid URL format. Please provide a valid Backblaze B2 URL or file path ending in .mp4, .mov, .avi, .mkv, or .webm
+              Invalid URL format. Use an iPhone-compatible Backblaze URL or file path ending in .mp4, .mov, or .m4v
             </AlertDescription>
           </Alert>
         )}
