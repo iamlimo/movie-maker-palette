@@ -11,10 +11,10 @@ import { resolveWatchPath } from "@/lib/watchPaths";
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
-const getCachedStreamUrl = (contentId: string) => {
+const getCachedStreamUrl = (contentId: string, scope = "web") => {
   try {
     const raw = window.sessionStorage.getItem(
-      `${STREAM_URL_CACHE_PREFIX}${contentId}`,
+      `${STREAM_URL_CACHE_PREFIX}${scope}:${contentId}`,
     );
     if (!raw) return null;
     const cached = JSON.parse(raw) as { url?: string; expiresAt?: number };
@@ -31,13 +31,14 @@ const cacheStreamUrl = (
   contentId: string,
   url: string,
   expiresAt?: string,
+  scope = "web",
 ) => {
   try {
     const parsedExpiry = expiresAt
       ? Date.parse(expiresAt)
       : Date.now() + STREAM_URL_CACHE_TTL_MS;
     window.sessionStorage.setItem(
-      `${STREAM_URL_CACHE_PREFIX}${contentId}`,
+      `${STREAM_URL_CACHE_PREFIX}${scope}:${contentId}`,
       JSON.stringify({
         url,
         expiresAt:
@@ -57,6 +58,8 @@ const Watch = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { isNative, isIOS, isAndroid } = usePlatform();
+  const streamScope = isNative ? `native-direct:${user?.id ?? ""}` : "web";
+  const prefetchRequestRef = useRef<number | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -149,12 +152,12 @@ const Watch = () => {
 
       const resolvedUrl = signedUrl || fallbackUrl;
       if (resolvedUrl && contentId) {
-        cacheStreamUrl(contentId, resolvedUrl, expiresAt);
+        cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
       return resolvedUrl ? { url: resolvedUrl } : null;
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
-      const cachedUrl = contentId ? getCachedStreamUrl(contentId) : null;
+      const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
       return cachedUrl ? { url: cachedUrl } : fallbackUrl ? { url: fallbackUrl } : null;
     }
   };
@@ -369,10 +372,10 @@ const Watch = () => {
       let videoUrlData: { url: string } | null = null;
 
       const typedContentData = contentData as { video_url?: string } | null;
-      const fallbackUrl = typedContentData?.video_url ?? null;
+      const fallbackUrl = isNative ? null : typedContentData?.video_url ?? null;
 
       if (contentType === "movie") {
-        const cachedUrl = getCachedStreamUrl(contentId);
+        const cachedUrl = getCachedStreamUrl(contentId, streamScope);
         if (cachedUrl) {
           setVideoUrl(cachedUrl);
           setLoading(false);
@@ -381,7 +384,7 @@ const Watch = () => {
 
         const result = await resolveVideoUrlSafely(
           supabase.functions.invoke("get-video-url", {
-            body: { movieId: contentId },
+            body: { movieId: contentId, delivery: isNative ? "direct" : "proxy" },
             headers: { Authorization: `Bearer ${accessToken}` },
           }),
           fallbackUrl,
@@ -397,9 +400,8 @@ const Watch = () => {
         }
 
         videoUrlData = result;
-        cacheStreamUrl(contentId, result.url);
       } else if (contentType === "episode") {
-        const cachedUrl = getCachedStreamUrl(contentId);
+        const cachedUrl = getCachedStreamUrl(contentId, streamScope);
         if (cachedUrl) {
           videoUrlData = { url: cachedUrl };
         } else {
@@ -410,6 +412,7 @@ const Watch = () => {
                 episodeId: contentId,
                 contentType: "episode",
                 expiryHours: 24,
+                delivery: isNative ? "direct" : "proxy",
               },
               headers: { Authorization: `Bearer ${accessToken}` },
             }),
@@ -428,7 +431,7 @@ const Watch = () => {
           videoUrlData = result;
         }
 
-        void prefetchAdjacentEpisodeStreams(contentId, accessToken);
+        if (!isNative) void prefetchAdjacentEpisodeStreams(contentId, accessToken);
       }
 
       if (!videoUrlData?.url) {
@@ -455,6 +458,8 @@ const Watch = () => {
   const prefetchAdjacentEpisodeStreams = async (
     episodeId: string,
     accessToken: string,
+    nextOnly = false,
+    requestId = requestIdRef.current,
   ) => {
     try {
       const { data: currentEpisode } = await supabase
@@ -463,7 +468,7 @@ const Watch = () => {
         .eq("id", episodeId)
         .maybeSingle();
 
-      if (!currentEpisode?.season_id) return;
+      if (!currentEpisode?.season_id || !guardSetState(requestId)) return;
 
       const { data: siblings } = await supabase
         .from("episodes")
@@ -474,24 +479,25 @@ const Watch = () => {
 
       const currentIndex = siblings?.findIndex((episode) => episode.id === episodeId) ?? -1;
       if (currentIndex < 0 || !siblings) return;
+      if (!guardSetState(requestId)) return;
 
       const adjacentIds = siblings
-        .slice(Math.max(0, currentIndex - 1), currentIndex + 3)
+        .slice(nextOnly ? currentIndex + 1 : Math.max(0, currentIndex - 1), nextOnly ? currentIndex + 2 : currentIndex + 3)
         .map((episode) => episode.id)
-        .filter((id) => id !== episodeId && !getCachedStreamUrl(id));
+        .filter((id) => id !== episodeId && !getCachedStreamUrl(id, streamScope));
 
       await Promise.all(
         adjacentIds.map(async (id) => {
           try {
             const { data, error } = await supabase.functions.invoke("get-video-url", {
-              body: { contentId: id, episodeId: id, contentType: "episode", expiryHours: 24 },
+              body: { contentId: id, episodeId: id, contentType: "episode", expiryHours: 24, delivery: nextOnly ? "direct" : "proxy" },
               headers: { Authorization: `Bearer ${accessToken}` },
             });
             if (error) return;
             const raw = data as Record<string, unknown> | null;
             const signedUrl = typeof raw?.signedUrl === "string" ? raw.signedUrl : null;
             const expiresAt = typeof raw?.expiresAt === "string" ? raw.expiresAt : undefined;
-            if (signedUrl) cacheStreamUrl(id, signedUrl, expiresAt);
+            if (signedUrl && guardSetState(requestId)) cacheStreamUrl(id, signedUrl, expiresAt, streamScope);
           } catch {
             // Prefetch failures must never interrupt current playback.
           }
@@ -500,6 +506,18 @@ const Watch = () => {
     } catch {
       // Prefetch is best-effort.
     }
+  };
+
+  const handleStablePlayback = async () => {
+    if (!isNative || contentType !== "episode" || !contentId || document.hidden || !navigator.onLine) return;
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (connection?.saveData || ["slow-2g", "2g"].includes(connection?.effectiveType ?? "")) return;
+    const requestId = requestIdRef.current;
+    if (prefetchRequestRef.current === requestId) return;
+    prefetchRequestRef.current = requestId;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token || !guardSetState(requestId)) return;
+    void prefetchAdjacentEpisodeStreams(contentId, session.access_token, true, requestId);
   };
 
   const manualRetry = () => {
@@ -599,17 +617,18 @@ const Watch = () => {
         <>
           {isNative && (isIOS || isAndroid) ? (
             <NativeVideoPlayer
-              contentId={contentId!}
+              contentId={contentId ?? ""}
               contentType={contentType as "movie" | "episode"}
               streamUrl={videoUrl}
               title={contentTitle}
               poster={contentPoster}
               autoPlay={true}
+              onStablePlayback={handleStablePlayback}
             />
           ) : (
             <VideoPlayer
               src={videoUrl}
-              contentId={contentId!}
+              contentId={contentId ?? ""}
               contentType={contentType as "movie" | "episode"}
               title={contentTitle}
               poster={contentPoster}

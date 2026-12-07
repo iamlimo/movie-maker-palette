@@ -16,6 +16,7 @@ interface NativeVideoPlayerProps {
   subtitleUrl?: string;
   autoPlay?: boolean;
   watermarkText?: string;
+  onStablePlayback?: () => void;
 }
 
 const formatTime = (seconds: number): string => {
@@ -43,6 +44,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   poster,
   subtitleUrl,
   autoPlay = true,
+  onStablePlayback,
 }) => {
   const navigate = useNavigate();
   const { saveProgress, getLastPosition } = useVideoProgress(
@@ -55,30 +57,27 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   const touchRef = useRef<{ time: number; x: number } | null>(null);
 
   const [isReady, setIsReady] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playbackError, setPlaybackError] = useState<string | null>(null);
-  const playbackRetryCountRef = useRef(0);
+  const resumePositionRef = useRef(0);
+  const progressRef = useRef({ position: 0, duration: 0 });
+  const stablePlaybackRef = useRef({ seconds: 0, previous: 0, notified: false });
+  const stableCallbackRef = useRef(onStablePlayback);
+  stableCallbackRef.current = onStablePlayback;
 
   const retryPlayback = () => {
     const media = videoRef.current;
     if (!media) return;
 
-    playbackRetryCountRef.current += 1;
-    if (playbackRetryCountRef.current > 2) {
-      setPlaybackError(
-        "Video unavailable. This video could not be loaded due to a network or server limitation.",
-      );
-      return;
-    }
-
+    resumePositionRef.current = media.currentTime || progressRef.current.position;
+    setPlaybackError(null);
     setIsReady(false);
     try {
+      // Only an explicit retry may discard the buffer; ordinary stalls never reload.
       media.load();
-      window.setTimeout(() => {
-        media.play().catch(() => {});
-      }, 500);
     } catch {
       setPlaybackError("Video unavailable. The playback stream could not be restarted.");
     }
@@ -90,7 +89,6 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
 
     const isMediaLoaded =
       media.readyState >= 2 ||
-      !!media.currentSrc ||
       (Number.isFinite(media.duration) && media.duration > 0);
 
     if (isMediaLoaded) {
@@ -99,6 +97,16 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   };
 
   useEffect(() => {
+    let disposed = false;
+    let hydrating = false;
+    let hydrated = false;
+    setIsReady(false);
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setPlaybackError(null);
+    setCurrentTime(0);
+    setDuration(0);
+    stablePlaybackRef.current = { seconds: 0, previous: 0, notified: false };
     const readyRef = { current: false };
     const watchdogRef = { id: null as number | null };
 
@@ -112,6 +120,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
     const markReady = () => {
       readyRef.current = true;
       setIsReady(true);
+      setIsBuffering(false);
       clearWatchdog();
     };
 
@@ -119,10 +128,8 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
       clearWatchdog();
       watchdogRef.id = window.setTimeout(() => {
         const media = videoRef.current;
-        markReadyIfMediaIsLive();
-
-        if (!readyRef.current) {
-          retryPlayback();
+        if (!readyRef.current && media && media.readyState < 2) {
+          setPlaybackError("The stream is taking too long to load. Check your connection and try again.");
         }
       }, 30000);
     };
@@ -132,7 +139,10 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
       console.error("[NativeVideoPlayer] Core media playback error encountered");
       readyRef.current = false;
       clearWatchdog();
-      retryPlayback();
+      const code = mediaEl?.error?.code;
+      setPlaybackError(code === 3 || code === 4
+        ? "This video could not be played on your device. Please try again."
+        : "The stream could not be loaded. Check your connection and try again.");
     };
 
     if (mediaEl) {
@@ -147,34 +157,40 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
       mediaEl.addEventListener("progress", markReadyIfMediaIsLive, {
         passive: true,
       });
-      mediaEl.addEventListener("timeupdate", () => {
-        setCurrentTime(mediaEl.currentTime || 0);
-      }, { passive: true });
     }
 
     const hydratePosition = async () => {
-      const startPosition = (await getLastPosition()) || 0;
-      if (videoRef.current) {
-        videoRef.current.currentTime = startPosition;
+      if (!mediaEl || hydrating) return;
+      hydrating = true;
+      const startPosition = resumePositionRef.current || (hydrated ? 0 : (await getLastPosition()) || 0);
+      if (disposed || videoRef.current !== mediaEl) return;
+      hydrated = true;
+      hydrating = false;
+      if (startPosition > 0 && Number.isFinite(mediaEl.duration)) {
+        mediaEl.currentTime = Math.min(startPosition, Math.max(0, mediaEl.duration - 1));
         setCurrentTime(startPosition);
       }
+      resumePositionRef.current = 0;
+      setDuration(Number.isFinite(mediaEl.duration) ? mediaEl.duration : 0);
+      markReadyIfMediaIsLive();
       if (autoPlay) {
         try {
-          await videoRef.current?.play();
+          await mediaEl.play();
         } catch (e) {}
       }
     };
 
     videoRef.current?.addEventListener("loadedmetadata", hydratePosition, {
       passive: true,
-      once: true,
     });
 
     startWatchdog();
 
     return () => {
+      disposed = true;
       clearWatchdog();
       if (mediaEl) {
+        mediaEl.removeEventListener("loadedmetadata", hydratePosition);
         mediaEl.removeEventListener("error", handleMediaError);
         mediaEl.removeEventListener("loadedmetadata", markReadyIfMediaIsLive);
         mediaEl.removeEventListener("canplay", markReadyIfMediaIsLive);
@@ -185,12 +201,24 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   }, [streamUrl, videoUrl, autoPlay, getLastPosition]);
 
   useEffect(() => {
-    return () => {
-      if (currentTime > 0 && duration > 0) {
-        saveProgress(currentTime, duration);
-      }
+    const flushProgress = () => {
+      const { position, duration: total } = progressRef.current;
+      if (position > 0 && total > 0) void saveProgress(position, total);
     };
-  }, [currentTime, duration, saveProgress]);
+    const interval = window.setInterval(() => {
+      if (!videoRef.current?.paused) flushProgress();
+    }, 30000);
+    const handleVisibility = () => {
+      if (document.hidden) flushProgress();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      flushProgress();
+      progressRef.current = { position: 0, duration: 0 };
+    };
+  }, [saveProgress]);
 
   // Force hardware orientation to landscape on native apps and hide status bar
   useEffect(() => {
@@ -259,10 +287,9 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   };
   const resolvedVideoUrl = streamUrl ?? videoUrl ?? null;
 
-  if (playbackError) {
-    return (
+  const errorOverlay = playbackError ? (
       <div
-        className="ux-player-container error-state"
+        className="ux-player-container error-state fixed inset-0 z-50"
         style={{
           display: "flex",
           flexDirection: "column",
@@ -338,7 +365,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
               Go Back
             </button>
             <button
-              onClick={() => window.location.reload()}
+              onClick={retryPlayback}
               style={{
                 background: "#fff",
                 color: "#000",
@@ -349,13 +376,12 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
                 cursor: "pointer",
               }}
             >
-              Refresh
+              Retry
             </button>
           </div>
         </div>
       </div>
-    );
-  }
+    ) : null;
 
   return (
     <div
@@ -382,6 +408,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
         ["--plyr-menu-background" as any]: "rgba(12, 12, 12, 0.96)",
       }}
     >
+      {errorOverlay}
       <div className="cinema-top-navigation-bar absolute inset-x-0 top-0 flex items-center justify-between px-4 pt-5 pb-3 bg-gradient-to-b from-black/80 via-black/35 to-transparent">
         <button
           onClick={handleBackNavigation}
@@ -405,7 +432,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
         </div>
       </div>
 
-      {!isReady && (
+      {(!isReady || isBuffering) && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40 backdrop-blur-[2px]">
           <Loader2 className="h-9 w-9 animate-spin text-[#FD8208]" />
         </div>
@@ -432,40 +459,48 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
           playsInline
           controls
           muted={false}
-          preload="auto"
+          preload="metadata"
           poster={poster ?? undefined}
           className="h-full w-full object-cover"
-          onLoadedMetadata={async () => {
-            const startPosition = (await getLastPosition()) || 0;
-            if (videoRef.current) {
-              videoRef.current.currentTime = startPosition;
-              setCurrentTime(startPosition);
-            }
-            setDuration(videoRef.current?.duration || 0);
-            markReadyIfMediaIsLive();
-            if (autoPlay) {
-              videoRef.current?.play().catch(() => {});
-            }
-          }}
           onCanPlay={() => {
             const media = videoRef.current;
             if (!media) return;
+            setIsBuffering(false);
             setDuration(media.duration || 0);
             setCurrentTime(media.currentTime || 0);
             markReadyIfMediaIsLive();
-            if (autoPlay) {
-              media.play().catch(() => {});
-            }
           }}
           onTimeUpdate={() => {
             if (videoRef.current) {
-              setCurrentTime(videoRef.current.currentTime || 0);
+              const media = videoRef.current;
+              const position = media.currentTime || 0;
+              setCurrentTime(position);
+              progressRef.current = { position, duration: Number.isFinite(media.duration) ? media.duration : 0 };
+              const stable = stablePlaybackRef.current;
+              const delta = position - stable.previous;
+              stable.previous = position;
+              if (!media.paused && !media.seeking && delta > 0 && delta < 2) stable.seconds += delta;
+              if (stable.seconds >= 60 && !stable.notified) {
+                stable.notified = true;
+                stableCallbackRef.current?.();
+              }
             }
           }}
           onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
-          onError={() => {
-            retryPlayback();
+          onPause={() => {
+            setIsPlaying(false);
+            setIsBuffering(false);
+            const { position, duration: total } = progressRef.current;
+            if (position > 0 && total > 0) void saveProgress(position, total);
+          }}
+          onWaiting={() => {
+            stablePlaybackRef.current.seconds = 0;
+            if (!videoRef.current?.paused) setIsBuffering(true);
+          }}
+          onStalled={() => {
+            stablePlaybackRef.current.seconds = 0;
+            const media = videoRef.current;
+            if (media && !media.paused && media.readyState < 3) setIsBuffering(true);
           }}
           onEnded={() => setIsPlaying(false)}
           style={{

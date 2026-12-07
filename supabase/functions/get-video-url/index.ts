@@ -1,4 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
+import { b2FilePath, nativeStreamLifetime } from '../_shared/native-stream.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -259,6 +260,8 @@ Deno.serve(async (req) => {
       requestedContentType === 'episode' || episodeIdFromUrl ? 'episode' : 'movie';
     let expiryHours = 24;
     let user: { id: string } | null = null;
+    let directDelivery = false;
+    let entitlementExpiresAt: number | null = null;
 
     if (isStreamingRequest) {
       const verifiedToken = await verifyStreamToken(streamToken, supabaseKey);
@@ -301,6 +304,7 @@ Deno.serve(async (req) => {
       contentId = body.movieId || body.contentId || body.episodeId;
       contentType = body.contentType === 'episode' ? 'episode' : 'movie';
       expiryHours = body.expiryHours || 24;
+      directDelivery = body.delivery === 'direct';
     }
 
     if (!contentId) {
@@ -503,6 +507,10 @@ Deno.serve(async (req) => {
           { status: 403, headers: corsHeaders }
         );
       }
+      if (!purchase) {
+        entitlementExpiresAt = Date.parse(rentalAccess?.expires_at || legacyRental?.expires_at || '');
+        if (!Number.isFinite(entitlementExpiresAt)) entitlementExpiresAt = Date.now();
+      }
     }
 
     if (!content.video_url) {
@@ -555,6 +563,49 @@ Deno.serve(async (req) => {
         bucketName: b2BucketName,
         videoUrl: videoUrl.substring(0, 100) + '...' // Truncate for logging
       });
+
+      if (directDelivery && !isStreamingRequest) {
+        // Native <video> can consume B2 byte ranges without a JavaScript CORS fetch.
+        // Never expose the account authorization token: issue file-scoped download auth.
+        try {
+          const auth = await getCachedB2Authorization(b2KeyId, b2AppKey);
+          let path = b2FilePath(videoUrl, b2BucketName);
+          if (!path && videoUrl.includes('b2_download_file_by_id')) {
+            const fileId = new URL(videoUrl).searchParams.get('fileId');
+            if (!fileId) throw new Error('Missing B2 file identifier');
+            const infoResponse = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_file_info`, {
+              method: 'POST',
+              headers: { Authorization: auth.authorizationToken, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ fileId }),
+            });
+            if (!infoResponse.ok) throw new Error('Unable to resolve B2 file');
+            const info = await infoResponse.json();
+            if (info.bucketId !== b2BucketId || typeof info.fileName !== 'string') throw new Error('Invalid B2 file');
+            path = info.fileName;
+          }
+          if (!path) throw new Error('Unrecognized B2 path');
+          const lifetime = nativeStreamLifetime(entitlementExpiresAt);
+          if (lifetime < 1) return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+          const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
+          const authorizationResponse = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_download_authorization`, {
+            method: 'POST',
+            headers: { Authorization: auth.authorizationToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ bucketId: b2BucketId, fileNamePrefix: path, validDurationInSeconds: lifetime }),
+          });
+          if (!authorizationResponse.ok) throw new Error('Unable to sign B2 file');
+          const authorization = await authorizationResponse.json() as B2SignedUrlResponse;
+          if (!authorization.authorizationToken) throw new Error('Missing B2 download authorization');
+          return new Response(JSON.stringify({
+            success: true,
+            signedUrl: buildB2DownloadUrl(auth.downloadUrl, b2BucketName, path, authorization.authorizationToken),
+            expiresAt,
+            source: 'backblaze-direct',
+          }), { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
+        } catch (error) {
+          // Preserve the existing protected proxy if direct signing cannot be resolved.
+          console.warn('Native direct stream unavailable; using protected fallback', { contentId, contentType });
+        }
+      }
 
       // Detect public Backblaze direct URLs (standard /file/<bucket>/<path> links)
       // These don't require our file-path extraction / b2_download_authorization logic.
