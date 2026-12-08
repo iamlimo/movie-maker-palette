@@ -131,12 +131,22 @@ const Watch = () => {
         }),
       ]);
 
+      const raw = data as Record<string, unknown> | null;
       if (error) {
-        console.warn(`[Watch] ${requestLabel} failed:`, error);
+        console.warn(`[Watch] ${requestLabel} failed:`, {
+          error,
+          response: raw,
+        });
+        const signedUrlFromError =
+          typeof raw?.signedUrl === "string"
+            ? raw.signedUrl
+            : null;
+        if (signedUrlFromError) {
+          return { url: signedUrlFromError };
+        }
         return fallbackUrl ? { url: fallbackUrl } : null;
       }
 
-      const raw = data as Record<string, unknown> | null;
       const signedUrl =
         typeof raw?.signedUrl === "string"
           ? raw.signedUrl

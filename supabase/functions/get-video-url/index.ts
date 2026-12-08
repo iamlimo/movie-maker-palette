@@ -784,140 +784,98 @@ Deno.serve(async (req) => {
       const isB2ApiDownloadUrl = videoUrl.includes('/b2api/') && videoUrl.includes('b2_download_file_by_id');
       
       if (isB2ApiDownloadUrl) {
-        console.log('Detected Backblaze API download endpoint:', { contentId, contentType });
-        
-        let authData: B2AuthResponse;
-        try {
-          authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
-        } catch (authError) {
-          const authErrorText = String(authError);
-          if (authErrorText.includes('503') || authErrorText.includes('429')) {
-            console.warn('Backblaze bandwidth limit likely exceeded', { authError: authErrorText });
-            const expiresIn = expiryHours * 3600;
-            const { data: signedUrlData, error: signedUrlError } = await supabase.storage
-              .from('videos')
-              .createSignedUrl(videoUrl, expiresIn);
-
-            if (signedUrlError) {
-              return new Response(
-                JSON.stringify({
-                  error: 'Backblaze bandwidth exceeded and Supabase fallback failed',
-                  details: signedUrlError.message,
-                }),
-                { status: 503, headers: { ...corsHeaders, 'X-Bandwidth-Limited': 'true' } },
-              );
-            }
-
-            const expiresAt = new Date(Date.now() + expiresIn * 1000).toISOString();
+        if (isStreamingRequest) {
+          const { keyId: streamKeyId, appKey: streamAppKey } = getB2Credentials();
+          if (!streamKeyId || !streamAppKey) {
             return new Response(
-              JSON.stringify({
-                success: true,
-                signedUrl: signedUrlData.signedUrl,
-                expiresAt,
-                message: 'Video URL generated via Supabase (Backblaze bandwidth limited)',
-                source: 'supabase-fallback',
-              }),
-              {
-                headers: {
-                  ...corsHeaders,
-                  'X-Bandwidth-Limited': 'true',
-                  'Cache-Control': 'public, max-age=3600',
-                },
-              },
+              JSON.stringify({ error: 'Backblaze credentials are missing for native stream proxy' }),
+              { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
             );
           }
 
-          console.error('Backblaze authorization failed', { authError, authErrorText });
-          return new Response(
-            JSON.stringify({ error: 'Failed to authorize with Backblaze', details: authErrorText }),
-            { status: 500, headers: corsHeaders },
-          );
-        }
-
-        const expiresAt = new Date(Date.now() + 7200 * 1000).toISOString();
-
-        // For video streaming, we need to proxy the API download request directly.
-        // Check if this is a direct video request (not just URL generation)
-        if (isStreamingRequest) {
-          console.log('Proxying video request to avoid CORS issues');
-
           try {
+            const authData = await getCachedB2Authorization(streamKeyId, streamAppKey);
             const videoResponse = await fetch(videoUrl, {
-              method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+              method: req.method === 'HEAD' ? 'GET' : 'GET',
               headers: buildVideoProxyHeaders(req, authData.authorizationToken),
             });
 
             if (!videoResponse.ok) {
-              console.error('Failed to proxy video request:', {
+              const responseBody = await videoResponse.text().catch(() => null);
+              console.error('B2 API native stream proxy failed:', {
                 status: videoResponse.status,
-                statusText: videoResponse.statusText,
                 contentId,
                 contentType,
-                responseBody: await videoResponse.text().catch(() => null),
+                responseBody,
               });
               return new Response(
-                JSON.stringify({ error: 'Failed to stream video' }),
-                { status: 500, headers: corsHeaders }
+                JSON.stringify({ error: 'Failed to stream video', status: videoResponse.status }),
+                { status: videoResponse.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
               );
             }
 
-            // Return the video content with appropriate headers for streaming
-            const expiresAt = new Date(Date.now() + 7200 * 1000).toISOString();
-            const responseHeaders = new Headers({
-              'Access-Control-Allow-Origin': '*',
-              'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-              'Access-Control-Allow-Headers': 'Range, User-Agent, Accept',
-              'Content-Type': videoResponse.headers.get('Content-Type') || 'video/mp4',
-              'Content-Length': videoResponse.headers.get('Content-Length') || '',
-              'Accept-Ranges': videoResponse.headers.get('Accept-Ranges') || 'bytes',
-              'Cache-Control': 'public, max-age=7200',
-              'X-Signed-Url-Expires': expiresAt,
-              'Content-Range': videoResponse.headers.get('Content-Range') || '',
-              'ETag': videoResponse.headers.get('ETag') || '',
-              'Last-Modified': videoResponse.headers.get('Last-Modified') || '',
-            });
+            const responseHeaders = new Headers(corsHeaders);
+            responseHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            responseHeaders.set('Accept-Ranges', videoResponse.headers.get('Accept-Ranges') || 'bytes');
+            responseHeaders.set('Cache-Control', 'private, no-store');
+            responseHeaders.set('Content-Type', videoResponse.headers.get('Content-Type') || 'video/mp4');
+            for (const header of ['Content-Length', 'Content-Range', 'ETag', 'Last-Modified']) {
+              const value = videoResponse.headers.get(header);
+              if (value) responseHeaders.set(header, value);
+            }
 
             return new Response(req.method === 'HEAD' ? null : videoResponse.body, {
               status: videoResponse.status,
-              headers: responseHeaders
+              headers: responseHeaders,
             });
           } catch (proxyError) {
-            console.error('Video proxy error:', proxyError);
+            console.error('B2 API native stream proxy error:', proxyError);
             return new Response(
               JSON.stringify({ error: 'Failed to proxy video content' }),
-              { status: 500, headers: corsHeaders }
+              { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
             );
           }
         }
 
-        const proxyToken = await signStreamToken(
-          {
-            userId: user.id,
-            contentId,
-            contentType,
-            exp: Math.floor(Date.now() / 1000) + 7200,
-          },
-          supabaseKey,
-        );
-        const signedUrl = buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken);
-        
-        console.log('Successfully generated protected proxy URL for B2 API endpoint');
-        
+        if (directDelivery) {
+          const lifetime = nativeStreamLifetime(entitlementExpiresAt);
+          if (lifetime < 1) {
+            return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+          }
+
+          const proxyToken = await signStreamToken(
+            {
+              userId: user.id,
+              contentId,
+              contentType,
+              exp: Math.floor(Date.now() / 1000) + lifetime,
+            },
+            supabaseKey,
+          );
+          const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
+
+          return new Response(
+            JSON.stringify({
+              success: true,
+              signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
+              expiresAt,
+              message: 'Protected native proxy URL generated successfully',
+              source: 'native-proxy',
+            }),
+            { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
+          );
+        }
+
+        const expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000).toISOString();
         return new Response(
           JSON.stringify({
             success: true,
-            signedUrl,
+            signedUrl: videoUrl,
             expiresAt,
             message: 'Video URL generated successfully (Backblaze API)',
-            source: 'backblaze-api'
+            source: 'backblaze-api',
           }),
-          {
-            headers: {
-              ...corsHeaders,
-              'Cache-Control': 'public, max-age=7200',
-              'X-Signed-Url-Expires': expiresAt
-            }
-          }
+          { headers: { ...corsHeaders, 'Cache-Control': `public, max-age=${expiryHours * 3600}`, 'X-Signed-Url-Expires': expiresAt } },
         );
       }
 
@@ -1101,7 +1059,7 @@ Deno.serve(async (req) => {
               'Content-Type': videoResponse.headers.get('Content-Type') || 'video/mp4',
               'Content-Length': videoResponse.headers.get('Content-Length') || '',
               'Accept-Ranges': videoResponse.headers.get('Accept-Ranges') || 'bytes',
-              'Cache-Control': `public, max-age=${validDurationInSeconds}`,
+              'Cache-Control': 'public, max-age=7200',
               'X-Signed-Url-Expires': expiresAt,
               'Content-Range': videoResponse.headers.get('Content-Range') || '',
               'ETag': videoResponse.headers.get('ETag') || '',
