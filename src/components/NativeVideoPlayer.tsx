@@ -4,6 +4,7 @@ import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { StatusBar } from "@capacitor/status-bar";
 import { useVideoProgress } from "@/hooks/useVideoProgress";
 import { ArrowLeft, Loader2 } from "lucide-react";
+import { Capacitor } from "@capacitor/core";
 
 interface NativeVideoPlayerProps {
   contentId: string;
@@ -69,18 +70,7 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   stableCallbackRef.current = onStablePlayback;
 
   const retryPlayback = () => {
-    const media = videoRef.current;
-    if (!media) return;
-
-    resumePositionRef.current = media.currentTime || progressRef.current.position;
-    setPlaybackError(null);
-    setIsReady(false);
-    try {
-      // Only an explicit retry may discard the buffer; ordinary stalls never reload.
-      media.load();
-    } catch {
-      setPlaybackError("Video unavailable. The playback stream could not be restarted.");
-    }
+    navigate(0);
   };
 
   const markReadyIfMediaIsLive = () => {
@@ -136,12 +126,35 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
 
     const mediaEl = videoRef.current;
     const handleMediaError = () => {
-      console.error("[NativeVideoPlayer] Core media playback error encountered");
+      const code = mediaEl?.error?.code;
+      const platform = Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web";
+      console.error("[NativeVideoPlayer] Core media playback error encountered", {
+        platform,
+        code,
+        message: mediaEl?.error?.message,
+        networkState: mediaEl?.networkState,
+        readyState: mediaEl?.readyState,
+        source: mediaEl?.currentSrc || streamUrl || videoUrl || "unknown",
+        userAgent: navigator.userAgent,
+      });
+
       readyRef.current = false;
       clearWatchdog();
-      const code = mediaEl?.error?.code;
+
+      try {
+        Object.keys(window.sessionStorage)
+          .filter((key) => key.startsWith("signature_tv_stream_url:native-direct:") && key.endsWith(`:${contentId}`))
+          .forEach((key) => window.sessionStorage.removeItem(key));
+      } catch {
+        // Cache cleanup is best-effort.
+      }
+
       setPlaybackError(code === 3 || code === 4
-        ? "This video could not be played on your device. Please try again."
+        ? platform === "android"
+          ? "This video could not be decoded or is not supported. Use H.264/AAC MP4 for Android."
+          : platform === "ios"
+            ? "This video could not be decoded or is not supported. Use H.264/AAC MP4 for iPhone."
+            : "This video could not be played on your device. Please try again."
         : "The stream could not be loaded. Check your connection and try again.");
     };
 

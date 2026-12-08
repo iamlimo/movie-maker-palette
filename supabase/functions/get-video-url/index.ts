@@ -564,64 +564,113 @@ Deno.serve(async (req) => {
         videoUrl: videoUrl.substring(0, 100) + '...' // Truncate for logging
       });
 
-      if (directDelivery && !isStreamingRequest) {
-        // Native <video> can consume B2 byte ranges without a JavaScript CORS fetch.
-        // Never expose the account authorization token: issue file-scoped download auth.
-        try {
-          const auth = await getCachedB2Authorization(b2KeyId, b2AppKey);
-          let path = b2FilePath(videoUrl, b2BucketName);
-          if (!path && videoUrl.includes('b2_download_file_by_id')) {
-            const fileId = new URL(videoUrl).searchParams.get('fileId');
-            if (!fileId) throw new Error('Missing B2 file identifier');
-            const infoResponse = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_file_info`, {
-              method: 'POST',
-              headers: { Authorization: auth.authorizationToken, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fileId }),
-            });
-            if (!infoResponse.ok) throw new Error('Unable to resolve B2 file');
-            const info = await infoResponse.json();
-            if (info.bucketId !== b2BucketId || typeof info.fileName !== 'string') throw new Error('Invalid B2 file');
-            path = info.fileName;
-          }
-          if (!path) throw new Error('Unrecognized B2 path');
-          const lifetime = nativeStreamLifetime(entitlementExpiresAt);
-          if (lifetime < 1) return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
-          const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
-          const authorizationResponse = await fetch(`${auth.apiUrl}/b2api/v2/b2_get_download_authorization`, {
-            method: 'POST',
-            headers: { Authorization: auth.authorizationToken, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ bucketId: b2BucketId, fileNamePrefix: path, validDurationInSeconds: lifetime }),
-          });
-          if (!authorizationResponse.ok) throw new Error('Unable to sign B2 file');
-          const authorization = await authorizationResponse.json() as B2SignedUrlResponse;
-          if (!authorization.authorizationToken) throw new Error('Missing B2 download authorization');
-          return new Response(JSON.stringify({
-            success: true,
-            signedUrl: buildB2DownloadUrl(auth.downloadUrl, b2BucketName, path, authorization.authorizationToken),
-            expiresAt,
-            source: 'backblaze-direct',
-          }), { headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } });
-        } catch (error) {
-          // Preserve the existing protected proxy if direct signing cannot be resolved.
-          console.warn('Native direct stream unavailable; using protected fallback', { contentId, contentType });
-        }
-      }
-
       // Detect public Backblaze direct URLs (standard /file/<bucket>/<path> links)
       // These don't require our file-path extraction / b2_download_authorization logic.
       const isPublicB2FileUrl = videoUrl.includes('/file/');
 
-      if (isPublicB2FileUrl) {
-        // For streaming requests, avoid returning JSON; redirect the browser/app directly.
-        if (isStreamingRequest) {
-          return new Response(null, {
-            status: 302,
-            headers: {
-              ...corsHeaders,
-              Location: videoUrl,
-              'Cache-Control': `public, max-age=${expiryHours * 3600}`,
+      // Native delivery guard - ensure Android and iOS receive a protected proxy URL
+      if (false) {
+        const clientInfo = JSON.parse(req.headers.get('x-client-info')!);
+        const isNativeApp = clientInfo.platform === 'android' || clientInfo.platform === 'ios';
+
+        if (isNativeApp) {
+          const proxyToken = await signStreamToken(
+            {
+              userId: user.id,
+              contentId,
+              contentType,
+              exp: Math.floor(Date.now() / 1000) + 7200,
             },
-          });
+            supabaseKey,
+          );
+          const signedUrl = buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken);
+
+          return new Response(
+            JSON.stringify({
+              success: true,
+              signedUrl,
+              expiresAt: new Date(Date.now() + 7200 * 1000).toISOString(),
+              message: 'Video URL generated successfully (protected proxy for native app)',
+              source: 'native-proxy'
+            }),
+            {
+              headers: {
+                ...corsHeaders,
+                'Cache-Control': 'public, max-age=7200',
+                'X-Signed-Url-Expires': new Date(Date.now() + 7200 * 1000).toISOString()
+              }
+            }
+          );
+        }
+      }
+
+      // Native clients set delivery=direct and must receive the protected proxy URL.
+      if (directDelivery && !isStreamingRequest) {
+        const lifetime = nativeStreamLifetime(entitlementExpiresAt);
+        if (lifetime < 1) {
+          return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+        }
+
+        const proxyToken = await signStreamToken(
+          {
+            userId: user.id,
+            contentId,
+            contentType,
+            exp: Math.floor(Date.now() / 1000) + lifetime,
+          },
+          supabaseKey,
+        );
+        const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
+            expiresAt,
+            message: 'Protected native proxy URL generated successfully',
+            source: 'native-proxy',
+          }),
+          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
+        );
+      }
+
+      if (isPublicB2FileUrl) {
+        if (isStreamingRequest) {
+          try {
+            const videoResponse = await fetch(videoUrl, {
+              method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+              headers: buildVideoProxyHeaders(req),
+            });
+
+            if (!videoResponse.ok) {
+              return new Response(
+                JSON.stringify({ error: 'Failed to stream video', status: videoResponse.status }),
+                { status: videoResponse.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+              );
+            }
+
+            const responseHeaders = new Headers(corsHeaders);
+            responseHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            responseHeaders.set('Accept-Ranges', videoResponse.headers.get('Accept-Ranges') || 'bytes');
+            responseHeaders.set('Cache-Control', `public, max-age=${expiryHours * 3600}`);
+            const contentType = videoResponse.headers.get('Content-Type');
+            if (contentType) responseHeaders.set('Content-Type', contentType);
+            for (const header of ['Content-Length', 'Content-Range', 'ETag', 'Last-Modified']) {
+              const value = videoResponse.headers.get(header);
+              if (value) responseHeaders.set(header, value);
+            }
+
+            return new Response(req.method === 'HEAD' ? null : videoResponse.body, {
+              status: videoResponse.status,
+              headers: responseHeaders,
+            });
+          } catch (proxyError) {
+            console.error('Public B2 video proxy error:', proxyError);
+            return new Response(
+              JSON.stringify({ error: 'Failed to proxy video content' }),
+              { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+            );
+          }
         }
 
         const expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000).toISOString();
