@@ -1,3 +1,4 @@
+import { Browser } from "@capacitor/browser";
 import { usePlatform } from "@/hooks/usePlatform";
 
 const WHATSAPP_URL =
@@ -7,9 +8,15 @@ const WHATSAPP_URL =
 export function WhatsAppSupportButton() {
   const { isNative } = usePlatform();
 
-  if (isNative) return null;
-
   const openWhatsApp = async () => {
+    if (isNative) {
+      await Browser.open({
+        url: WHATSAPP_URL,
+        windowName: "_system",
+      });
+      return;
+    }
+
     window.open(WHATSAPP_URL, "_blank", "noopener,noreferrer");
   };
 
