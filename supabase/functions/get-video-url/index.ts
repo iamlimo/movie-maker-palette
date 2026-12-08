@@ -526,6 +526,97 @@ Deno.serve(async (req) => {
     const isBackblazeUrl = videoUrl.includes('backblazeb2.com') || videoUrl.includes('b2cdn.com');
 
     if (isBackblazeUrl) {
+      // Public Backblaze /file/ URLs do not require private API credentials.
+      // Handle them before credential validation so native and browser playback remain available.
+      const isPublicB2FileUrl = videoUrl.includes('/file/');
+
+      if (isPublicB2FileUrl) {
+        if (isStreamingRequest) {
+          try {
+            const videoResponse = await fetch(videoUrl, {
+              method: req.method === 'HEAD' ? 'HEAD' : 'GET',
+              headers: buildVideoProxyHeaders(req),
+            });
+
+            if (!videoResponse.ok) {
+              return new Response(
+                JSON.stringify({ error: 'Failed to stream video', status: videoResponse.status }),
+                { status: videoResponse.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+              );
+            }
+
+            const responseHeaders = new Headers(corsHeaders);
+            responseHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            responseHeaders.set('Accept-Ranges', videoResponse.headers.get('Accept-Ranges') || 'bytes');
+            responseHeaders.set('Cache-Control', 'private, no-store');
+            const publicContentType = videoResponse.headers.get('Content-Type');
+            if (publicContentType) responseHeaders.set('Content-Type', publicContentType);
+            for (const header of ['Content-Length', 'Content-Range', 'ETag', 'Last-Modified']) {
+              const value = videoResponse.headers.get(header);
+              if (value) responseHeaders.set(header, value);
+            }
+
+            return new Response(req.method === 'HEAD' ? null : videoResponse.body, {
+              status: videoResponse.status,
+              headers: responseHeaders,
+            });
+          } catch (proxyError) {
+            console.error('Public B2 video proxy error:', proxyError);
+            return new Response(
+              JSON.stringify({ error: 'Failed to proxy video content' }),
+              { status: 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
+            );
+          }
+        }
+
+        if (directDelivery) {
+          const lifetime = nativeStreamLifetime(entitlementExpiresAt);
+          if (lifetime < 1) {
+            return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+          }
+
+          const proxyToken = await signStreamToken(
+            {
+              userId: user.id,
+              contentId,
+              contentType,
+              exp: Math.floor(Date.now() / 1000) + lifetime,
+            },
+            supabaseKey,
+          );
+          const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
+
+          return new Response(
+            JSON.stringify({
+              success: true,
+              signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
+              expiresAt,
+              message: 'Protected native proxy URL generated successfully',
+              source: 'native-proxy',
+            }),
+            { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
+          );
+        }
+
+        const expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000).toISOString();
+        return new Response(
+          JSON.stringify({
+            success: true,
+            signedUrl: videoUrl,
+            expiresAt,
+            message: 'Video URL generated successfully (Backblaze public /file/ URL)',
+            source: 'backblaze-public',
+          }),
+          {
+            headers: {
+              ...corsHeaders,
+              'Cache-Control': `public, max-age=${expiryHours * 3600}`,
+              'X-Signed-Url-Expires': expiresAt,
+            },
+          },
+        );
+      }
+
       // Generate Backblaze signed URL
       const {
         keyId: b2KeyId,
@@ -563,10 +654,6 @@ Deno.serve(async (req) => {
         bucketName: b2BucketName,
         videoUrl: videoUrl.substring(0, 100) + '...' // Truncate for logging
       });
-
-      // Detect public Backblaze direct URLs (standard /file/<bucket>/<path> links)
-      // These don't require our file-path extraction / b2_download_authorization logic.
-      const isPublicB2FileUrl = videoUrl.includes('/file/');
 
       // Native delivery guard - ensure Android and iOS receive a protected proxy URL
       if (false) {
@@ -652,9 +739,9 @@ Deno.serve(async (req) => {
             const responseHeaders = new Headers(corsHeaders);
             responseHeaders.set('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
             responseHeaders.set('Accept-Ranges', videoResponse.headers.get('Accept-Ranges') || 'bytes');
-            responseHeaders.set('Cache-Control', `public, max-age=${expiryHours * 3600}`);
-            const contentType = videoResponse.headers.get('Content-Type');
-            if (contentType) responseHeaders.set('Content-Type', contentType);
+            responseHeaders.set('Cache-Control', 'private, no-store');
+            const publicContentType = videoResponse.headers.get('Content-Type');
+            if (publicContentType) responseHeaders.set('Content-Type', publicContentType);
             for (const header of ['Content-Length', 'Content-Range', 'ETag', 'Last-Modified']) {
               const value = videoResponse.headers.get(header);
               if (value) responseHeaders.set(header, value);
