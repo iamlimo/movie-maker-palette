@@ -3,7 +3,6 @@ import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { VideoPlayer } from "@/components/VideoPlayer";
-import NativeVideoPlayer from "@/components/NativeVideoPlayer";
 import { usePlatform } from "@/hooks/usePlatform";
 import { Loader2 } from "lucide-react";
 import { resolveWatchPath } from "@/lib/watchPaths";
@@ -461,7 +460,7 @@ const Watch = () => {
       let videoUrlData: { url: string } | null = null;
 
       const typedContentData = contentData as { video_url?: string } | null;
-      const fallbackUrl = isNative ? null : typedContentData?.video_url ?? null;
+      const fallbackUrl = typedContentData?.video_url ?? null;
 
       if (contentType === "movie") {
         const cachedUrl = getCachedStreamUrl(contentId, streamScope);
@@ -603,11 +602,42 @@ const Watch = () => {
     setErrorTitle("Access Denied");
   };
 
+  const manualRetry = () => {
+    const newRequestId = requestIdRef.current + 1;
+    requestIdRef.current = newRequestId;
+    setLoading(true);
+    setError(null);
+    setErrorTitle("Access Denied");
+    setRetryAttempt(null);
+    void checkAccessAndLoad(newRequestId);
+  };
+
   const isLoading = loading || retryAttempt !== null;
 
   const containerClassName = `relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-black ${
     isLoading ? "opacity-90" : ""
   }`;
+
+  const typedContent = content as null | {
+    title?: string;
+    thumbnail_url?: string;
+    subtitle_url?: string;
+    episode_number?: number | string;
+    seasons?: {
+      season_number?: number | string;
+      tv_shows?: { title?: string; thumbnail_url?: string };
+    };
+  };
+
+  const contentTitle =
+    contentType === "movie"
+      ? typedContent?.title ?? "Untitled Movie"
+      : `${typedContent?.seasons?.tv_shows?.title ?? "Show"} - S${typedContent?.seasons?.season_number ?? ""}E${typedContent?.episode_number ?? ""}: ${typedContent?.title ?? "Untitled Episode"}`;
+
+  const contentPoster =
+    contentType === "movie"
+      ? typedContent?.thumbnail_url ?? ""
+      : typedContent?.seasons?.tv_shows?.thumbnail_url ?? typedContent?.thumbnail_url ?? "";
 
   return (
     <div className="flex h-full w-full flex-col">
@@ -623,15 +653,22 @@ const Watch = () => {
                   ? "The content you are trying to access is not valid."
                   : error}
               </p>
-              <button
-                onClick={() => {
-                  setError(null);
-                  setErrorTitle("Access Denied");
-                }}
-                className="mt-4 rounded bg-blue-600 px-4 py-2 text-lg font-semibold text-white transition-all hover:bg-blue-500"
-              >
-                Go Back
-              </button>
+              <div className="mt-4 flex items-center justify-center gap-3">
+                {errorTitle === "Verification timed out" ? (
+                  <button
+                    onClick={manualRetry}
+                    className="rounded bg-green-600 px-4 py-2 text-lg font-semibold text-white transition-all hover:bg-green-500"
+                  >
+                    Retry Verification
+                  </button>
+                ) : null}
+                <button
+                  onClick={() => navigate(-1)}
+                  className="rounded bg-primary px-4 py-2 text-lg font-semibold text-primary-foreground"
+                >
+                  Go Back
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -640,38 +677,24 @@ const Watch = () => {
                   <Loader2 className="h-12 w-12 animate-spin text-white" />
                   <p className="mt-4 text-lg text-white">
                     {retryAttempt !== null
-                      ? `Verifying access... (${retryAttempt}/${retryAttempt === 20 ? 20 : 8})`
+                      ? `Verifying access... (${retryAttempt}/20)`
                       : "Loading video..."}
                   </p>
                 </div>
               )}
               {videoUrl && content ? (
-                isNative ? (
-                  <NativeVideoPlayer
-                    key={videoUrl}
-                    videoUrl={videoUrl}
-                    content={content}
-                    onError={(error) => {
-                      setError("An unexpected error occurred while playing the video");
-                      setLoading(false);
-                    }}
-                    onLoad={() => setLoading(false)}
-                    fullscreenContainerRef={fullscreenContainerRef}
-                  />
-                ) : (
-                  <VideoPlayer
-                    key={videoUrl}
-                    videoUrl={videoUrl}
-                    content={content}
-                    onError={(error) => {
-                      setError("An unexpected error occurred while playing the video");
-                      setLoading(false);
-                    }}
-                    onLoad={() => setLoading(false)}
-                    controls
-                    className="h-full w-full"
-                  />
-                )
+                <VideoPlayer
+                  key={videoUrl}
+                  src={videoUrl}
+                  contentId={contentId ?? ""}
+                  contentType={contentType as "movie" | "episode"}
+                  title={contentTitle}
+                  poster={contentPoster}
+                  subtitleUrl={typedContent?.subtitle_url}
+                  autoPlay
+                  immersive={isNative}
+                  className="h-full w-full"
+                />
               ) : null}
             </>
           )}
