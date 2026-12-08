@@ -187,7 +187,7 @@ const Watch = () => {
       const isSeasonWatch = contentType === "season";
       const isEpisodeAfterSeasonRedirect =
         contentType === "episode" && !!fromSeasonId;
-      const maxRetries = isSeasonWatch || isEpisodeAfterSeasonRedirect ? 12 : 3; // ~6s after checkout vs ~1.5s default
+      const maxRetries = isSeasonWatch || isEpisodeAfterSeasonRedirect ? 20 : 8;
       const baseDelay = 500;
 
       const {
@@ -260,6 +260,85 @@ const Watch = () => {
                 true;
 
             if (hasSeasonAccess) {
+              hasAccess = true;
+              break;
+            }
+          }
+        }
+
+        if (retryCount === 0) {
+          const now = new Date().toISOString();
+
+          if (contentType === "movie") {
+            const [{ data: movieRental }, { data: moviePurchase }] = await Promise.all([
+              supabase
+                .from("rental_access")
+                .select("id, expires_at")
+                .eq("user_id", user.id)
+                .eq("movie_id", contentId)
+                .eq("status", "paid")
+                .is("revoked_at", null)
+                .gt("expires_at", now)
+                .limit(1)
+                .maybeSingle(),
+              supabase
+                .from("purchases")
+                .select("id")
+                .eq("user_id", user.id)
+                .eq("content_id", contentId)
+                .eq("content_type", "movie")
+                .limit(1)
+                .maybeSingle(),
+            ]);
+
+            if (movieRental || moviePurchase) {
+              hasAccess = true;
+              break;
+            }
+          }
+
+          if (contentType === "episode") {
+            const { data: episodeData } = await supabase
+              .from("episodes")
+              .select("season_id")
+              .eq("id", contentId)
+              .maybeSingle();
+
+            const [{ data: episodeRental }, { data: episodePurchase }, { data: seasonRental }] =
+              await Promise.all([
+                supabase
+                  .from("rental_access")
+                  .select("id, expires_at")
+                  .eq("user_id", user.id)
+                  .eq("episode_id", contentId)
+                  .eq("status", "paid")
+                  .is("revoked_at", null)
+                  .gt("expires_at", now)
+                  .limit(1)
+                  .maybeSingle(),
+                supabase
+                  .from("purchases")
+                  .select("id")
+                  .eq("user_id", user.id)
+                  .eq("content_id", contentId)
+                  .eq("content_type", "episode")
+                  .limit(1)
+                  .maybeSingle(),
+                episodeData?.season_id
+                  ? supabase
+                      .from("rental_access")
+                      .select("id, expires_at")
+                      .eq("user_id", user.id)
+                      .eq("season_id", episodeData.season_id)
+                      .eq("status", "paid")
+                      .is("revoked_at", null)
+                      .gt("expires_at", now)
+                      .limit(1)
+                      .maybeSingle()
+                  : Promise.resolve({ data: null, error: null }),
+              ]);
+
+            if (episodeRental || episodePurchase || seasonRental) {
               hasAccess = true;
               break;
             }
@@ -503,151 +582,101 @@ const Watch = () => {
               body: { contentId: id, episodeId: id, contentType: "episode", expiryHours: 24, delivery: nextOnly ? "direct" : "proxy" },
               headers: { Authorization: `Bearer ${accessToken}` },
             });
-            if (error) return;
-            const raw = data as Record<string, unknown> | null;
-            const signedUrl = typeof raw?.signedUrl === "string" ? raw.signedUrl : null;
-            const expiresAt = typeof raw?.expiresAt === "string" ? raw.expiresAt : undefined;
-            if (signedUrl && guardSetState(requestId)) cacheStreamUrl(id, signedUrl, expiresAt, streamScope);
-          } catch {
-            // Prefetch failures must never interrupt current playback.
+            if (error) throw error;
+            const signedUrl =
+              typeof data?.signedUrl === "string" ? data.signedUrl : null;
+            if (signedUrl) {
+              cacheStreamUrl(id, signedUrl, undefined, streamScope);
+            }
+          } catch (err) {
+            console.warn("Adjacent stream prefetch error:", err);
           }
         }),
       );
-    } catch {
-      // Prefetch is best-effort.
+    } catch (err) {
+      console.warn("Adjacent stream prefetch error:", err);
     }
   };
 
-  const handleStablePlayback = async () => {
-    if (!isNative || contentType !== "episode" || !contentId || document.hidden || !navigator.onLine) return;
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (connection?.saveData || ["slow-2g", "2g"].includes(connection?.effectiveType ?? "")) return;
-    const requestId = requestIdRef.current;
-    if (prefetchRequestRef.current === requestId) return;
-    prefetchRequestRef.current = requestId;
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token || !guardSetState(requestId)) return;
-    void prefetchAdjacentEpisodeStreams(contentId, session.access_token, true, requestId);
-  };
-
-  const manualRetry = () => {
-    requestIdRef.current += 1;
-    const newRequestId = requestIdRef.current;
-    setLoading(true);
+  const handleErrorDismiss = () => {
     setError(null);
     setErrorTitle("Access Denied");
-    setRetryAttempt(null);
-    checkAccessAndLoad(newRequestId);
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-white" />
-      </div>
-    );
-  }
+  const isLoading = loading || retryAttempt !== null;
 
-  if (error) {
-    return (
-      <div className="min-h-screen bg-black flex items-center justify-center">
-        <div className="text-center text-white p-6">
-          <h1 className="text-2xl font-bold mb-4">{errorTitle}</h1>
-          <p className="mb-4 text-gray-400">{error}</p>
-          <div className="flex items-center justify-center gap-3">
-            {errorTitle === "Verification timed out" ? (
-              <>
-                <button
-                  onClick={manualRetry}
-                  className="px-4 py-2 bg-green-600 text-white rounded hover:opacity-90 transition"
-                >
-                  Retry Verification
-                </button>
-                <button
-                  onClick={() => navigate(-1)}
-                  className="px-4 py-2 bg-primary text-primary-foreground rounded hover:opacity-90 transition"
-                >
-                  Go Back
-                </button>
-              </>
-            ) : (
+  const containerClassName = `relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-black ${
+    isLoading ? "opacity-90" : ""
+  }`;
+
+  return (
+    <div className="flex h-full w-full flex-col">
+      <div className="flex-1">
+        <div className={containerClassName} ref={fullscreenContainerRef}>
+          {error ? (
+            <div className="flex h-full w-full flex-col items-center justify-center p-4 text-center">
+              <h1 className="text-2xl font-bold text-white">
+                {errorTitle || "Access Denied"}
+              </h1>
+              <p className="mt-2 text-lg text-gray-300">
+                {error === "Invalid content"
+                  ? "The content you are trying to access is not valid."
+                  : error}
+              </p>
               <button
-                onClick={() => navigate(-1)}
-                className="px-4 py-2 bg-primary text-primary-foreground rounded hover:opacity-90 transition"
+                onClick={() => {
+                  setError(null);
+                  setErrorTitle("Access Denied");
+                }}
+                className="mt-4 rounded bg-blue-600 px-4 py-2 text-lg font-semibold text-white transition-all hover:bg-blue-500"
               >
                 Go Back
               </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <>
+              {isLoading && (
+                <div className="absolute inset-0 z-10 flex h-full w-full flex-col items-center justify-center bg-black bg-opacity-75">
+                  <Loader2 className="h-12 w-12 animate-spin text-white" />
+                  <p className="mt-4 text-lg text-white">
+                    {retryAttempt !== null
+                      ? `Verifying access... (${retryAttempt}/${retryAttempt === 20 ? 20 : 8})`
+                      : "Loading video..."}
+                  </p>
+                </div>
+              )}
+              {videoUrl && content ? (
+                isNative ? (
+                  <NativeVideoPlayer
+                    key={videoUrl}
+                    videoUrl={videoUrl}
+                    content={content}
+                    onError={(error) => {
+                      setError("An unexpected error occurred while playing the video");
+                      setLoading(false);
+                    }}
+                    onLoad={() => setLoading(false)}
+                    fullscreenContainerRef={fullscreenContainerRef}
+                  />
+                ) : (
+                  <VideoPlayer
+                    key={videoUrl}
+                    videoUrl={videoUrl}
+                    content={content}
+                    onError={(error) => {
+                      setError("An unexpected error occurred while playing the video");
+                      setLoading(false);
+                    }}
+                    onLoad={() => setLoading(false)}
+                    controls
+                    className="h-full w-full"
+                  />
+                )
+              ) : null}
+            </>
+          )}
         </div>
       </div>
-    );
-  }
-
-  const typedContent = content as null | {
-    title?: string;
-    thumbnail_url?: string;
-    subtitle_url?: string;
-    video_url?: string;
-    episode_number?: number | string;
-    seasons?: {
-      season_number?: number | string;
-      tv_shows?: { title?: string; thumbnail_url?: string };
-    };
-    [key: string]: unknown;
-  };
-
-  let contentTitle = "";
-  if (contentType === "movie") {
-    contentTitle = typedContent?.title ?? "Untitled Movie";
-  } else {
-    const showTitle =
-      typedContent?.seasons?.tv_shows?.title ??
-      (typedContent?.seasons as any)?.title ??
-      "Show";
-    const seasonNumber = typedContent?.seasons?.season_number ?? "";
-    const episodeNumber = typedContent?.episode_number ?? "";
-    const episodeTitle = typedContent?.title ?? "Untitled Episode";
-    contentTitle = `${showTitle} - S${seasonNumber}E${episodeNumber}: ${episodeTitle}`;
-  }
-
-  const contentPoster =
-    contentType === "movie"
-      ? typedContent?.thumbnail_url ?? ""
-      : typedContent?.seasons?.tv_shows?.thumbnail_url ??
-        typedContent?.thumbnail_url ??
-        "";
-
-  return (
-    <div
-      ref={fullscreenContainerRef}
-      className="min-h-screen bg-black relative group select-none"
-    >
-      {videoUrl && content && (
-        <>
-          {isNative && (isIOS || isAndroid) ? (
-            <NativeVideoPlayer
-              contentId={contentId ?? ""}
-              contentType={contentType as "movie" | "episode"}
-              streamUrl={videoUrl}
-              title={contentTitle}
-              poster={contentPoster}
-              autoPlay={true}
-              onStablePlayback={handleStablePlayback}
-            />
-          ) : (
-            <VideoPlayer
-              src={videoUrl}
-              contentId={contentId ?? ""}
-              contentType={contentType as "movie" | "episode"}
-              title={contentTitle}
-              poster={contentPoster}
-              autoPlay={true}
-              immersive={true}
-            />
-          )}
-        </>
-      )}
     </div>
   );
 };

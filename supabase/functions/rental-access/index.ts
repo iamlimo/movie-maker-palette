@@ -279,7 +279,7 @@ async function checkAccess(user: AuthUser, supabase: SupabaseClientLike, content
           .eq("user_id", user.id)
           .eq("season_id", seasonId)
           .eq("status", "paid")
-          .eq("revoked_at", null)
+          .is("revoked_at", null)
           .gt("expires_at", now)
           .order("expires_at", { ascending: false })
           .maybeSingle();

@@ -530,6 +530,35 @@ Deno.serve(async (req) => {
       // Handle them before credential validation so native and browser playback remain available.
       const isPublicB2FileUrl = videoUrl.includes('/file/');
 
+      if (directDelivery && !isStreamingRequest) {
+        const lifetime = nativeStreamLifetime(entitlementExpiresAt);
+        if (lifetime < 1) {
+          return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+        }
+
+        const proxyToken = await signStreamToken(
+          {
+            userId: user.id,
+            contentId,
+            contentType,
+            exp: Math.floor(Date.now() / 1000) + lifetime,
+          },
+          supabaseKey,
+        );
+        const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
+            expiresAt,
+            message: 'Protected native proxy URL generated successfully',
+            source: 'native-proxy',
+          }),
+          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
+        );
+      }
+
       if (isPublicB2FileUrl) {
         if (isStreamingRequest) {
           try {
