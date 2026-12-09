@@ -60,6 +60,7 @@ export const VideoPlayer = ({
   seasonNumber,
   episodeNumber,
   contentType,
+  contentId,
   onBack,
 }: VideoPlayerProps) => {
   const [isPaused, setIsPaused] = useState(!autoPlay);
@@ -70,6 +71,11 @@ export const VideoPlayer = ({
   const playerRef = useRef<MediaPlayerInstance | null>(null);
 
   const handleClose = useCallback(async () => {
+    try {
+      await playerRef.current?.pause();
+    } catch {
+      // Non-fatal; navigation and orientation cleanup continue.
+    }
     await restorePortraitOrientation();
 
     if (onBack) {
@@ -223,6 +229,25 @@ export const VideoPlayer = ({
     };
   }, [isMuted]);
 
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    let listener: { remove: () => Promise<void> } | null = null;
+    void import("@capacitor/app")
+      .then(({ App }) => {
+        App.addListener("backButton", () => {
+          void handleClose();
+        }).then((handle) => {
+          listener = handle;
+        });
+      })
+      .catch(() => undefined);
+
+    return () => {
+      if (listener) void listener.remove();
+    };
+  }, [handleClose]);
+
   const label = [
     title,
     episodeTitle,
@@ -280,7 +305,7 @@ export const VideoPlayer = ({
         type="button"
         onClick={handleClose}
         className={`absolute left-4 top-4 z-30 inline-flex items-center gap-2 rounded-full bg-black/40 px-3 py-1.5 text-[13px] font-medium text-white backdrop-blur-md transition-all duration-200 hover:bg-black/60 ${
-          isHovering
+          immersive || isHovering
             ? "opacity-100 translate-y-0"
             : "pointer-events-none opacity-0 -translate-y-2"
         }`}
@@ -333,7 +358,18 @@ export const VideoPlayer = ({
           autoPlay={autoPlay}
           onPlay={() => setIsPaused(false)}
           onPause={() => setIsPaused(true)}
-          onError={() => setPlayerError("This video could not be loaded.")}
+          onError={() => {
+            if (Capacitor.isNativePlatform() && contentId) {
+              try {
+                Object.keys(window.sessionStorage)
+                  .filter((key) => key.startsWith("signature_tv_stream_url:v2:native-direct:") && key.endsWith(`:${contentId}`))
+                  .forEach((key) => window.sessionStorage.removeItem(key));
+              } catch {
+                // Cache cleanup is best-effort.
+              }
+            }
+            setPlayerError("This video could not be loaded.");
+          }}
         >
           <MediaProvider>
             {subtitleUrl && (

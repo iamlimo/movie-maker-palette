@@ -560,8 +560,11 @@ Deno.serve(async (req) => {
         }
       }
 
-      if (isStreamingRequest) {
-        return new Response(JSON.stringify({ error: 'Unable to authorize this Backblaze stream' }), {
+      if (isStreamingRequest || directDelivery) {
+        return new Response(JSON.stringify({
+          error: 'Unable to authorize this Backblaze stream',
+          source: 'backblaze-signing-unavailable',
+        }), {
           status: 503,
           headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
         });

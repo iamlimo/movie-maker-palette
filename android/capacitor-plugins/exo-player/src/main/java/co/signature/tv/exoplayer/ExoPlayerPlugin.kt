@@ -115,7 +115,7 @@ class ExoPlayerPlugin : Plugin() {
     fun unlockOrientation(call: PluginCall) {
         bridge?.activity?.runOnUiThread {
             try {
-                bridge.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                bridge.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             } catch (_: Throwable) {}
             call.resolve()
         }

@@ -10,6 +10,24 @@ import { resolveWatchPath } from "@/lib/watchPaths";
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
+const isUsableNativeStreamUrl = (url: string) => {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.pathname.includes('/functions/v1/get-video-url')) return false;
+    if (parsed.pathname.includes('/proxy/') || parsed.pathname.includes('/stream/')) return false;
+
+    const isBackblaze =
+      parsed.hostname.includes('backblazeb2.com') ||
+      parsed.hostname.includes('b2cdn.com');
+    if (isBackblaze && !parsed.searchParams.has('Authorization')) return false;
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 const getCachedStreamUrl = (contentId: string, scope = "web") => {
   try {
     const raw = window.sessionStorage.getItem(
@@ -17,9 +35,15 @@ const getCachedStreamUrl = (contentId: string, scope = "web") => {
     );
     if (!raw) return null;
     const cached = JSON.parse(raw) as { url?: string; expiresAt?: number };
-    if (cached.url && cached.expiresAt && cached.expiresAt > Date.now()) {
+    if (
+      cached.url &&
+      cached.expiresAt &&
+      cached.expiresAt > Date.now() &&
+      (!scope.startsWith("native-direct:") || isUsableNativeStreamUrl(cached.url))
+    ) {
       return cached.url;
     }
+    window.sessionStorage.removeItem(`${STREAM_URL_CACHE_PREFIX}${scope}:${contentId}`);
   } catch {
     // Session storage is an optimization; playback must not depend on it.
   }
@@ -140,26 +164,48 @@ const Watch = () => {
           typeof raw?.signedUrl === "string"
             ? raw.signedUrl
             : null;
-        if (signedUrlFromError) {
+        if (!isNative && signedUrlFromError) {
           return { url: signedUrlFromError };
         }
-        // Native direct playback must not be blocked by signing-service errors.
-        // Rental entitlement was already validated by rental-access and get-video-url.
-        return fallbackUrl ? { url: fallbackUrl } : null;
+        return null;
       }
 
+      const rawData = typeof raw?.data === "object" && raw.data
+        ? raw.data as Record<string, unknown>
+        : null;
       const signedUrl =
         typeof raw?.signedUrl === "string"
           ? raw.signedUrl
-          : typeof raw?.data === "object" && raw.data && typeof (raw.data as { signedUrl?: unknown }).signedUrl === "string"
-            ? (raw.data as { signedUrl: string }).signedUrl
+          : typeof rawData?.signedUrl === "string"
+            ? rawData.signedUrl
             : null;
       const expiresAt =
         typeof raw?.expiresAt === "string"
           ? raw.expiresAt
-          : typeof raw?.data === "object" && raw.data && typeof (raw.data as { expiresAt?: unknown }).expiresAt === "string"
-            ? (raw.data as { expiresAt: string }).expiresAt
+          : typeof rawData?.expiresAt === "string"
+            ? rawData.expiresAt
             : undefined;
+      const source =
+        typeof raw?.source === "string"
+          ? raw.source
+          : typeof rawData?.source === "string"
+            ? rawData.source
+            : null;
+
+      if (isNative) {
+        if (
+          !signedUrl ||
+          source === "backblaze-direct-fallback" ||
+          !isUsableNativeStreamUrl(signedUrl)
+        ) {
+          console.error("[Watch] Native direct stream URL rejected", { source });
+          return null;
+        }
+        if (contentId) {
+          cacheStreamUrl(contentId, signedUrl, expiresAt, streamScope);
+        }
+        return { url: signedUrl };
+      }
 
       const resolvedUrl = signedUrl || fallbackUrl;
       if (resolvedUrl && signedUrl && contentId) {
@@ -169,6 +215,7 @@ const Watch = () => {
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
       const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
+      if (isNative) return cachedUrl ? { url: cachedUrl } : null;
       return cachedUrl ? { url: cachedUrl } : fallbackUrl ? { url: fallbackUrl } : null;
     }
   };
@@ -477,7 +524,7 @@ const Watch = () => {
             body: { movieId: contentId, delivery: isNative ? "direct" : "proxy" },
             headers: { Authorization: `Bearer ${accessToken}` },
           }),
-          fallbackUrl,
+          isNative ? null : fallbackUrl,
           "movie stream lookup",
         );
 
