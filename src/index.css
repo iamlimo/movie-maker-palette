@@ -716,3 +716,16 @@
   animation: none;
 }
 
+/* Native-only contain sizing for Vidstack media providers */
+.sig-player-native,
+.sig-player-native [data-media-provider],
+.sig-player-native [data-media-provider] video {
+  height: 100% !important;
+  width: 100% !important;
+}
+
+.sig-player-native [data-media-provider] video {
+  object-fit: contain !important;
+  object-position: center center;
+}
+

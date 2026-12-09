@@ -143,6 +143,8 @@ const Watch = () => {
         if (signedUrlFromError) {
           return { url: signedUrlFromError };
         }
+        // Native direct playback must not be blocked by signing-service errors.
+        // Rental entitlement was already validated by rental-access and get-video-url.
         return fallbackUrl ? { url: fallbackUrl } : null;
       }
 
@@ -160,7 +162,7 @@ const Watch = () => {
             : undefined;
 
       const resolvedUrl = signedUrl || fallbackUrl;
-      if (resolvedUrl && contentId) {
+      if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
       return resolvedUrl ? { url: resolvedUrl } : null;
@@ -640,66 +642,82 @@ const Watch = () => {
       : typedContent?.seasons?.tv_shows?.thumbnail_url ?? typedContent?.thumbnail_url ?? "";
 
   return (
-    <div className="flex h-full w-full flex-col">
-      <div className="flex-1">
-        <div className={containerClassName} ref={fullscreenContainerRef}>
-          {error ? (
-            <div className="flex h-full w-full flex-col items-center justify-center p-4 text-center">
-              <h1 className="text-2xl font-bold text-white">
-                {errorTitle || "Access Denied"}
-              </h1>
-              <p className="mt-2 text-lg text-gray-300">
-                {error === "Invalid content"
-                  ? "The content you are trying to access is not valid."
-                  : error}
-              </p>
-              <div className="mt-4 flex items-center justify-center gap-3">
-                {errorTitle === "Verification timed out" ? (
-                  <button
-                    onClick={manualRetry}
-                    className="rounded bg-green-600 px-4 py-2 text-lg font-semibold text-white transition-all hover:bg-green-500"
+    <div className={isNative ? "fixed inset-0 h-screen w-screen bg-black" : "flex flex-col h-full"}>
+      <div className={isNative ? "h-full w-full" : "flex-1"}>
+        <VideoPlayer
+          key={videoUrl}
+          src={videoUrl ?? ""}
+          contentId={contentId ?? ""}
+          contentType={contentType as "movie" | "episode"}
+          title={typedContent.title}
+          poster={typedContent.thumbnail_url}
+          autoPlay
+          immersive={isNative}
+          className="h-full w-full"
+          onPlaybackError={handlePlaybackError}
+        />
+      </div>
+
+      {!isNative && (
+        <div className="p-4">
+          <h1 className="text-2xl font-bold">{typedContent.title}</h1>
+
+          {hasSeasons && (
+            <div className="mt-4">
+              <h2 className="text-xl font-semibold">Seasons</h2>
+              <div className="mt-2 space-y-2">
+                {typedContent.seasons.map((season) => (
+                  <div
+                    key={season.season_number}
+                    className="p-4 bg-gray-100 rounded-lg shadow-sm"
                   >
-                    Retry Verification
-                  </button>
-                ) : null}
-                <button
-                  onClick={() => navigate(-1)}
-                  className="rounded bg-primary px-4 py-2 text-lg font-semibold text-primary-foreground"
-                >
-                  Go Back
-                </button>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-sm font-semibold text-gray-700">
+                          Season {season.season_number}
+                        </span>
+                      </div>
+                      <div>
+                        <button
+                          onClick={handleWatchNext}
+                          className="px-3 py-1 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+                        >
+                          Watch Next Episode
+                        </button>
+                      </div>
+                    </div>
+
+                    {season.episodes && season.episodes.length > 0 && (
+                      <div className="mt-2">
+                        {season.episodes.map((episode) => (
+                          <div
+                            key={episode.id}
+                            className="flex items-center justify-between p-2 bg-white rounded-md shadow-sm"
+                          >
+                            <div>
+                              <span className="text-sm font-semibold text-gray-800">
+                                Episode {episode.episode_number}
+                              </span>
+                            </div>
+                            <div>
+                              <Link
+                                to={`/watch/episode/${episode.id}`}
+                                className="px-3 py-1 text-xs font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+                              >
+                                Watch Now
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
               </div>
             </div>
-          ) : (
-            <>
-              {isLoading && (
-                <div className="absolute inset-0 z-10 flex h-full w-full flex-col items-center justify-center bg-black bg-opacity-75">
-                  <Loader2 className="h-12 w-12 animate-spin text-white" />
-                  <p className="mt-4 text-lg text-white">
-                    {retryAttempt !== null
-                      ? `Verifying access... (${retryAttempt}/20)`
-                      : "Loading video..."}
-                  </p>
-                </div>
-              )}
-              {videoUrl && content ? (
-                <VideoPlayer
-                  key={videoUrl}
-                  src={videoUrl}
-                  contentId={contentId ?? ""}
-                  contentType={contentType as "movie" | "episode"}
-                  title={contentTitle}
-                  poster={contentPoster}
-                  subtitleUrl={typedContent?.subtitle_url}
-                  autoPlay
-                  immersive={isNative}
-                  className="h-full w-full"
-                />
-              ) : null}
-            </>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 };

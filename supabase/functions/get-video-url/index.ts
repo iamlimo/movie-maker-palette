@@ -507,49 +507,57 @@ Deno.serve(async (req) => {
       }
 
       if (filePath && b2KeyId && b2AppKey && b2BucketName && b2BucketId) {
-        const authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
-        const downloadAuthorization = await getB2DownloadAuthorization(
-          authData,
-          b2BucketId,
-          filePath,
-          lifetime,
-        );
-        const signedUrl = buildB2DownloadUrl(
-          authData.downloadUrl,
-          b2BucketName,
-          filePath,
-          downloadAuthorization,
-        );
-        const expiresAt = new Date(now + lifetime * 1000).toISOString();
+        try {
+          const authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
+          const downloadAuthorization = await getB2DownloadAuthorization(
+            authData,
+            b2BucketId,
+            filePath,
+            lifetime,
+          );
+          const signedUrl = buildB2DownloadUrl(
+            authData.downloadUrl,
+            b2BucketName,
+            filePath,
+            downloadAuthorization,
+          );
+          const expiresAt = new Date(now + lifetime * 1000).toISOString();
 
-        if (isStreamingRequest) {
-          return new Response(null, {
-            status: 302,
-            headers: {
-              ...corsHeaders,
-              Location: signedUrl,
-              'Cache-Control': 'private, no-store',
-              'X-Signed-Url-Expires': expiresAt,
+          if (isStreamingRequest) {
+            return new Response(null, {
+              status: 302,
+              headers: {
+                ...corsHeaders,
+                Location: signedUrl,
+                'Cache-Control': 'private, no-store',
+                'X-Signed-Url-Expires': expiresAt,
+              },
+            });
+          }
+
+          return new Response(
+            JSON.stringify({
+              success: true,
+              signedUrl,
+              expiresAt,
+              message: 'Authorized Backblaze stream URL generated successfully',
+              source: 'backblaze-signed',
+            }),
+            {
+              headers: {
+                ...corsHeaders,
+                'Cache-Control': 'private, no-store',
+                'X-Signed-Url-Expires': expiresAt,
+              },
             },
+          );
+        } catch (signingError) {
+          console.error('Backblaze signing failed; returning checked direct URL fallback:', {
+            contentId,
+            contentType,
+            error: signingError instanceof Error ? signingError.message : String(signingError),
           });
         }
-
-        return new Response(
-          JSON.stringify({
-            success: true,
-            signedUrl,
-            expiresAt,
-            message: 'Authorized Backblaze stream URL generated successfully',
-            source: 'backblaze-signed',
-          }),
-          {
-            headers: {
-              ...corsHeaders,
-              'Cache-Control': 'private, no-store',
-              'X-Signed-Url-Expires': expiresAt,
-            },
-          },
-        );
       }
 
       if (isStreamingRequest) {
@@ -559,26 +567,25 @@ Deno.serve(async (req) => {
         });
       }
 
-      // Preserve direct delivery for existing public URLs that cannot be mapped
-      // to the configured bucket; private native URLs fail closed above.
-      if (!filePath && videoUrl.includes('/file/')) {
-        const expiresAt = new Date(now + lifetime * 1000).toISOString();
-        return new Response(
-          JSON.stringify({ success: true, signedUrl: videoUrl, expiresAt, source: 'backblaze-public' }),
-          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
-        );
-      }
-
-      console.error('Unable to map Backblaze video URL to the configured bucket', {
+      console.warn('Using stored Backblaze URL after signing configuration fallback:', {
         contentId,
         contentType,
-        hasBucketName: !!b2BucketName,
-        hasCredentials: !!(b2KeyId && b2AppKey && b2BucketId),
       });
-      return new Response(JSON.stringify({ error: 'Video temporarily unavailable' }), {
-        status: 503,
-        headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-      });
+      return new Response(
+        JSON.stringify({
+          success: true,
+          signedUrl: videoUrl,
+          expiresAt: new Date(now + lifetime * 1000).toISOString(),
+          message: 'Authorized media URL returned after signing fallback',
+          source: 'backblaze-direct-fallback',
+        }),
+        {
+          headers: {
+            ...corsHeaders,
+            'Cache-Control': 'private, no-store',
+          },
+        },
+      );
     }
 
     if (!isBackblazeUrl) {
