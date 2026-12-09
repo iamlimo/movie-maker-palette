@@ -20,6 +20,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
         if UserDefaults.standard.bool(forKey: "forceLandscape") {
             return .landscape
+            
         }
 
         if let bridgeViewController = window?.rootViewController as? CAPBridgeViewController {
