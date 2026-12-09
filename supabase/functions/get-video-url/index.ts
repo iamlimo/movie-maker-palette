@@ -345,6 +345,14 @@ Deno.serve(async (req) => {
         .eq('content_id', contentId)
         .eq('content_type', 'movie')
         .maybeSingle()
+        : contentType === 'episode'
+        ? await supabase
+        .from('purchases')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('content_id', contentId)
+        .eq('content_type', 'episode')
+        .maybeSingle()
         : { data: null, error: null };
 
       if (purchaseError && purchaseError.code !== 'PGRST116') {
@@ -552,36 +560,25 @@ Deno.serve(async (req) => {
         );
       }
 
+      // Preserve public Backblaze URLs when signing credentials are unavailable.
+      if (videoUrl.includes('/file/') && (!b2KeyId || !b2AppKey || !b2BucketName || !b2BucketId)) {
+        const expiresAt = new Date(now + lifetime * 1000).toISOString();
+        if (isStreamingRequest) {
+          return Response.redirect(videoUrl, 302);
+        }
+        return new Response(
+          JSON.stringify({ success: true, signedUrl: videoUrl, expiresAt, source: 'backblaze-public-fallback' }),
+          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } }
+        );
+      }
+
       if (isStreamingRequest) {
         return new Response(JSON.stringify({ error: 'Unable to authorize this Backblaze stream' }), {
           status: 503,
           headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
         });
       }
-
-      // Preserve direct delivery for existing public URLs that cannot be mapped
-      // to the configured bucket; private native URLs fail closed above.
-      if (!filePath && videoUrl.includes('/file/')) {
-        const expiresAt = new Date(now + lifetime * 1000).toISOString();
-        return new Response(
-          JSON.stringify({ success: true, signedUrl: videoUrl, expiresAt, source: 'backblaze-public' }),
-          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
-        );
-      }
-
-      console.error('Unable to map Backblaze video URL to the configured bucket', {
-        contentId,
-        contentType,
-        hasBucketName: !!b2BucketName,
-        hasCredentials: !!(b2KeyId && b2AppKey && b2BucketId),
-      });
-      return new Response(JSON.stringify({ error: 'Video temporarily unavailable' }), {
-        status: 503,
-        headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-      });
-    }
-
-    if (!isBackblazeUrl) {
+    } else {
       // Legacy Supabase storage support
       const expiresIn = expiryHours * 3600;
       const { data: signedUrlData, error: signedUrlError } = await supabase.storage
