@@ -10,3 +10,21 @@ export function b2FilePath(videoUrl: string, bucketName: string): string | null 
   if (parts[0] === bucketName && parts.length > 1) return parts.slice(1).join('/');
   return null;
 }
+
+export function buildB2DownloadUrl(
+  downloadUrl: string,
+  bucketName: string,
+  filePath: string,
+  authorizationToken: string,
+): string {
+  const encodedPath = filePath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  const url = new URL(
+    `/file/${encodeURIComponent(bucketName)}/${encodedPath}`,
+    downloadUrl,
+  );
+  url.searchParams.set('Authorization', authorizationToken);
+  return url.toString();
+}

@@ -1,8 +1,7 @@
-# Native streaming optimization
+# Native iOS rental playback recovery
 
-- [x] Preserve the custom player while fixing buffering, retries, resume, and progress writes.
-- [x] Defer native episode prefetch until sustained playback, fetching only the next episode.
-- [x] Deliver authorized, short-lived direct Backblaze streams to native apps; preserve web playback.
-- [x] Run playback regression checks and deploy the updated stream function.
+- [ ] Replace the broken native Backblaze proxy response with an authorized, short-lived direct stream URL.
+- [ ] Refresh cached native stream links and retain access checks through link expiry.
+- [ ] Run stream URL regression tests and deploy the updated function.
 
-Device validation: real paid-content playback on installed iOS/Android apps remains unverified; no signed-in account or physical devices are available. Rebuild the native apps to include the player changes.
+Device validation remains open until a signed-in rented account and an installed iOS app are available.

@@ -7,7 +7,7 @@ import { usePlatform } from "@/hooks/usePlatform";
 import { Loader2 } from "lucide-react";
 import { resolveWatchPath } from "@/lib/watchPaths";
 
-const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:";
+const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
 const getCachedStreamUrl = (contentId: string, scope = "web") => {

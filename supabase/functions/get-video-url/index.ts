@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
-import { b2FilePath, nativeStreamLifetime } from '../_shared/native-stream.ts';
+import { b2FilePath, buildB2DownloadUrl, nativeStreamLifetime } from '../_shared/native-stream.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -80,51 +80,6 @@ async function verifyStreamToken(token: string | null, secret: string): Promise<
   }
 }
 
-function buildProxyStreamUrl(
-  supabaseUrl: string,
-  contentId: string,
-  contentType: VideoContentType,
-  streamToken: string,
-) {
-  const params = new URLSearchParams({
-    stream: 'true',
-    contentId,
-    contentType,
-    token: streamToken,
-  });
-
-  if (contentType === 'episode') {
-    params.set('episodeId', contentId);
-  } else {
-    params.set('movieId', contentId);
-  }
-
-  return `${supabaseUrl}/functions/v1/get-video-url?${params.toString()}`;
-}
-
-function safeDecodeURIComponent(value: string) {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return value;
-  }
-}
-
-function encodeB2Path(filePath: string) {
-  return filePath
-    .split('/')
-    .map((segment) => encodeURIComponent(segment))
-    .join('/');
-}
-
-function buildB2DownloadUrl(downloadUrl: string, bucketName: string, filePath: string, authorizationToken: string) {
-  const encodedBucket = encodeURIComponent(bucketName);
-  const encodedPath = encodeB2Path(filePath);
-  const url = new URL(`/file/${encodedBucket}/${encodedPath}`, downloadUrl);
-  url.searchParams.set('Authorization', authorizationToken);
-  return url.toString();
-}
-
 function getB2Credentials() {
   return {
     keyId:
@@ -185,7 +140,6 @@ const bandwidthTracker = {
 };
 
 const b2AuthCache = new Map<string, { data: B2AuthResponse; expiresAt: number }>();
-const b2DownloadAuthCache = new Map<string, { token: string; expiresAt: number }>();
 
 async function getCachedB2Authorization(keyId: string, appKey: string): Promise<B2AuthResponse> {
   const cacheKey = `${keyId}:${appKey}`;
@@ -205,15 +159,12 @@ async function getCachedB2Authorization(keyId: string, appKey: string): Promise<
   return data;
 }
 
-async function getCachedB2DownloadAuthorization(
+async function getB2DownloadAuthorization(
   authData: B2AuthResponse,
   bucketId: string,
   filePath: string,
+  validDurationInSeconds: number,
 ): Promise<string> {
-  const cacheKey = `${bucketId}:${filePath}`;
-  const cached = b2DownloadAuthCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) return cached.token;
-
   const response = await fetch(`${authData.apiUrl}/b2api/v2/b2_get_download_authorization`, {
     method: 'POST',
     headers: {
@@ -223,7 +174,7 @@ async function getCachedB2DownloadAuthorization(
     body: JSON.stringify({
       bucketId,
       fileNamePrefix: filePath,
-      validDurationInSeconds: 7200,
+      validDurationInSeconds,
     }),
   });
   if (!response.ok) {
@@ -231,7 +182,6 @@ async function getCachedB2DownloadAuthorization(
   }
 
   const data = await response.json() as B2SignedUrlResponse;
-  b2DownloadAuthCache.set(cacheKey, { token: data.authorizationToken, expiresAt: Date.now() + 50 * 60 * 1000 });
   return data.authorizationToken;
 }
 
@@ -263,6 +213,7 @@ Deno.serve(async (req) => {
     let user: { id: string } | null = null;
     let directDelivery = false;
     let entitlementExpiresAt: number | null = null;
+    let streamTokenExpiresAt: number | null = null;
 
     if (isStreamingRequest) {
       const verifiedToken = await verifyStreamToken(streamToken, supabaseKey);
@@ -276,6 +227,7 @@ Deno.serve(async (req) => {
       contentId = verifiedToken.contentId;
       contentType = verifiedToken.contentType;
       user = { id: verifiedToken.userId };
+      streamTokenExpiresAt = verifiedToken.exp * 1000;
     } else {
       // Verify authentication for URL generation requests.
       const authHeader = req.headers.get('Authorization');
@@ -527,163 +479,106 @@ Deno.serve(async (req) => {
     const isBackblazeUrl = videoUrl.includes('backblazeb2.com') || videoUrl.includes('b2cdn.com');
 
     if (isBackblazeUrl) {
-      // Public Backblaze /file/ URLs do not require private API credentials.
-      // Handle them before credential validation so native and browser playback remain available.
-      const isPublicB2FileUrl = videoUrl.includes('/file/');
-
-      if (directDelivery && !isStreamingRequest && !isPublicB2FileUrl) {
-        const lifetime = nativeStreamLifetime(entitlementExpiresAt);
-        if (lifetime < 1) {
-          return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
-        }
-
-        const proxyToken = await signStreamToken(
-          {
-            userId: user.id,
-            contentId,
-            contentType,
-            exp: Math.floor(Date.now() / 1000) + lifetime,
-          },
-          supabaseKey,
-        );
-        const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
-
-        return new Response(
-          JSON.stringify({
-            success: true,
-            signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
-            expiresAt,
-            message: 'Protected native proxy URL generated successfully',
-            source: 'native-proxy',
-          }),
-          { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
-        );
-      }
-
-      // Generate Backblaze signed URL
       const {
         keyId: b2KeyId,
         appKey: b2AppKey,
         bucketName: b2BucketName,
         bucketId: b2BucketId,
       } = getB2Credentials();
+      const filePath = b2BucketName ? b2FilePath(videoUrl, b2BucketName) : null;
+      const now = Date.now();
+      const streamTokenLifetime = streamTokenExpiresAt
+        ? Math.floor((streamTokenExpiresAt - now) / 1000)
+        : null;
+      const requestedLifetime = directDelivery || isStreamingRequest
+        ? nativeStreamLifetime(entitlementExpiresAt)
+        : Math.max(1, Math.floor(expiryHours * 3600));
+      const entitlementLifetime = entitlementExpiresAt === null
+        ? requestedLifetime
+        : Math.floor((entitlementExpiresAt - now) / 1000);
+      const lifetime = Math.min(
+        requestedLifetime,
+        entitlementLifetime,
+        streamTokenLifetime ?? Number.POSITIVE_INFINITY,
+      );
 
-      if (!b2KeyId || !b2AppKey || !b2BucketName || !b2BucketId) {
-        console.warn('Backblaze credentials not configured', {
-          hasKeyId: !!b2KeyId,
-          hasAppKey: !!b2AppKey,
-          hasBucketName: !!b2BucketName,
-          hasBucketId: !!b2BucketId,
-          contentId,
-          contentType,
-          videoUrl
-        });
-
-        return new Response(
-          JSON.stringify({
-            error: 'Video temporarily unavailable',
-            details: 'Backblaze credentials are missing or incomplete.',
-            debug: {
-              contentId,
-              contentType,
-              backblazeConfigured: false,
-            }
-          }),
-          { status: 503, headers: corsHeaders }
-        );
+      if (lifetime < 1) {
+        return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
       }
 
-      console.log('Backblaze credentials configured, generating signed URL for:', {
-        bucketName: b2BucketName,
-        videoUrl: videoUrl.substring(0, 100) + '...' // Truncate for logging
-      });
+      if (filePath && b2KeyId && b2AppKey && b2BucketName && b2BucketId) {
+        const authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
+        const downloadAuthorization = await getB2DownloadAuthorization(
+          authData,
+          b2BucketId,
+          filePath,
+          lifetime,
+        );
+        const signedUrl = buildB2DownloadUrl(
+          authData.downloadUrl,
+          b2BucketName,
+          filePath,
+          downloadAuthorization,
+        );
+        const expiresAt = new Date(now + lifetime * 1000).toISOString();
 
-      // Native delivery guard - ensure Android and iOS receive a protected proxy URL
-      if (false) {
-        const clientInfo = JSON.parse(req.headers.get('x-client-info')!);
-        const isNativeApp = clientInfo.platform === 'android' || clientInfo.platform === 'ios';
-
-        if (isNativeApp) {
-          const proxyToken = await signStreamToken(
-            {
-              userId: user.id,
-              contentId,
-              contentType,
-              exp: Math.floor(Date.now() / 1000) + 7200,
+        if (isStreamingRequest) {
+          return new Response(null, {
+            status: 302,
+            headers: {
+              ...corsHeaders,
+              Location: signedUrl,
+              'Cache-Control': 'private, no-store',
+              'X-Signed-Url-Expires': expiresAt,
             },
-            supabaseKey,
-          );
-          const signedUrl = buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken);
-
-          return new Response(
-            JSON.stringify({
-              success: true,
-              signedUrl,
-              expiresAt: new Date(Date.now() + 7200 * 1000).toISOString(),
-              message: 'Video URL generated successfully (protected proxy for native app)',
-              source: 'native-proxy'
-            }),
-            {
-              headers: {
-                ...corsHeaders,
-                'Cache-Control': 'public, max-age=7200',
-                'X-Signed-Url-Expires': new Date(Date.now() + 7200 * 1000).toISOString()
-              }
-            }
-          );
+          });
         }
-      }
-
-      // Native clients set delivery=direct and must receive the protected proxy URL.
-      if (directDelivery && !isStreamingRequest) {
-        const lifetime = nativeStreamLifetime(entitlementExpiresAt);
-        if (lifetime < 1) {
-          return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
-        }
-
-        const proxyToken = await signStreamToken(
-          {
-            userId: user.id,
-            contentId,
-            contentType,
-            exp: Math.floor(Date.now() / 1000) + lifetime,
-          },
-          supabaseKey,
-        );
-        const expiresAt = new Date(Date.now() + lifetime * 1000).toISOString();
 
         return new Response(
           JSON.stringify({
             success: true,
-            signedUrl: buildProxyStreamUrl(supabaseUrl, contentId, contentType, proxyToken),
+            signedUrl,
             expiresAt,
-            message: 'Protected native proxy URL generated successfully',
-            source: 'native-proxy',
+            message: 'Authorized Backblaze stream URL generated successfully',
+            source: 'backblaze-signed',
           }),
+          {
+            headers: {
+              ...corsHeaders,
+              'Cache-Control': 'private, no-store',
+              'X-Signed-Url-Expires': expiresAt,
+            },
+          },
+        );
+      }
+
+      if (isStreamingRequest) {
+        return new Response(JSON.stringify({ error: 'Unable to authorize this Backblaze stream' }), {
+          status: 503,
+          headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+        });
+      }
+
+      // Preserve direct delivery for existing public URLs that cannot be mapped
+      // to the configured bucket; private native URLs fail closed above.
+      if (!filePath && videoUrl.includes('/file/')) {
+        const expiresAt = new Date(now + lifetime * 1000).toISOString();
+        return new Response(
+          JSON.stringify({ success: true, signedUrl: videoUrl, expiresAt, source: 'backblaze-public' }),
           { headers: { ...corsHeaders, 'Cache-Control': 'private, no-store', 'X-Signed-Url-Expires': expiresAt } },
         );
       }
 
-      // Public files are already accessible; native direct delivery should use
-      // the media URL itself rather than an edge proxy.
-
-      const expiresAt = new Date(Date.now() + expiryHours * 3600 * 1000).toISOString();
-      return new Response(
-        JSON.stringify({
-          success: true,
-          signedUrl: videoUrl,
-          expiresAt,
-          message: 'Video URL generated successfully (Backblaze public /file/ URL)',
-          source: 'backblaze-public',
-        }),
-        {
-          headers: {
-            ...corsHeaders,
-            'Cache-Control': `public, max-age=${expiryHours * 3600}`,
-            'X-Signed-Url-Expires': expiresAt,
-          },
-        },
-      );
+      console.error('Unable to map Backblaze video URL to the configured bucket', {
+        contentId,
+        contentType,
+        hasBucketName: !!b2BucketName,
+        hasCredentials: !!(b2KeyId && b2AppKey && b2BucketId),
+      });
+      return new Response(JSON.stringify({ error: 'Video temporarily unavailable' }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+      });
     }
 
     if (!isBackblazeUrl) {
