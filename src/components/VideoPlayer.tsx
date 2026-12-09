@@ -327,7 +327,9 @@ export const VideoPlayer = ({
           src={src}
           title={title || "Signature TV"}
           poster={poster}
-          className="sig-player h-full w-full"
+          className={
+            immersive ? "sig-player sig-player-native h-full w-full" : "sig-player h-full w-full"
+          }
           style={playerStyle}
           playsInline
           preload="metadata"

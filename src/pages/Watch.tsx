@@ -151,7 +151,9 @@ const Watch = () => {
         if (signedUrlFromError) {
           return { url: signedUrlFromError };
         }
-        return isNative ? null : fallbackUrl ? { url: fallbackUrl } : null;
+        // Native direct playback must not be blocked by signing-service errors.
+        // Rental entitlement was already validated by rental-access and get-video-url.
+        return fallbackUrl ? { url: fallbackUrl } : null;
       }
 
       const signedUrl =
@@ -167,15 +169,15 @@ const Watch = () => {
             ? (raw.data as { expiresAt: string }).expiresAt
             : undefined;
 
-      const resolvedUrl = signedUrl || (!isNative ? fallbackUrl : null);
+      const resolvedUrl = signedUrl || fallbackUrl;
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
       return resolvedUrl ? { url: resolvedUrl } : null;
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
-      const cachedUrl = !isNative && contentId ? getCachedStreamUrl(contentId, streamScope) : null;
-      return cachedUrl ? { url: cachedUrl } : !isNative && fallbackUrl ? { url: fallbackUrl } : null;
+      const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
+      return cachedUrl ? { url: cachedUrl } : fallbackUrl ? { url: fallbackUrl } : null;
     }
   };
 
@@ -691,8 +693,8 @@ const Watch = () => {
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex-1">
+    <div className={isNative ? "fixed inset-0 h-screen w-screen bg-black" : "flex flex-col h-full"}>
+      <div className={isNative ? "h-full w-full" : "flex-1"}>
         <VideoPlayer
           key={videoUrl}
           src={videoUrl ?? ""}
@@ -707,64 +709,66 @@ const Watch = () => {
         />
       </div>
 
-      <div className="p-4">
-        <h1 className="text-2xl font-bold">{typedContent.title}</h1>
+      {!isNative && (
+        <div className="p-4">
+          <h1 className="text-2xl font-bold">{typedContent.title}</h1>
 
-        {hasSeasons && (
-          <div className="mt-4">
-            <h2 className="text-xl font-semibold">Seasons</h2>
-            <div className="mt-2 space-y-2">
-              {typedContent.seasons.map((season) => (
-                <div
-                  key={season.season_number}
-                  className="p-4 bg-gray-100 rounded-lg shadow-sm"
-                >
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <span className="text-sm font-semibold text-gray-700">
-                        Season {season.season_number}
-                      </span>
-                    </div>
-                    <div>
-                      <button
-                        onClick={handleWatchNext}
-                        className="px-3 py-1 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
-                      >
-                        Watch Next Episode
-                      </button>
-                    </div>
-                  </div>
-
-                  {season.episodes && season.episodes.length > 0 && (
-                    <div className="mt-2">
-                      {season.episodes.map((episode) => (
-                        <div
-                          key={episode.id}
-                          className="flex items-center justify-between p-2 bg-white rounded-md shadow-sm"
+          {hasSeasons && (
+            <div className="mt-4">
+              <h2 className="text-xl font-semibold">Seasons</h2>
+              <div className="mt-2 space-y-2">
+                {typedContent.seasons.map((season) => (
+                  <div
+                    key={season.season_number}
+                    className="p-4 bg-gray-100 rounded-lg shadow-sm"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-sm font-semibold text-gray-700">
+                          Season {season.season_number}
+                        </span>
+                      </div>
+                      <div>
+                        <button
+                          onClick={handleWatchNext}
+                          className="px-3 py-1 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
                         >
-                          <div>
-                            <span className="text-sm font-semibold text-gray-800">
-                              Episode {episode.episode_number}
-                            </span>
-                          </div>
-                          <div>
-                            <Link
-                              to={`/watch/episode/${episode.id}`}
-                              className="px-3 py-1 text-xs font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
-                            >
-                              Watch Now
-                            </Link>
-                          </div>
-                        </div>
-                      ))}
+                          Watch Next Episode
+                        </button>
+                      </div>
                     </div>
-                  )}
-                </div>
-              ))}
+
+                    {season.episodes && season.episodes.length > 0 && (
+                      <div className="mt-2">
+                        {season.episodes.map((episode) => (
+                          <div
+                            key={episode.id}
+                            className="flex items-center justify-between p-2 bg-white rounded-md shadow-sm"
+                          >
+                            <div>
+                              <span className="text-sm font-semibold text-gray-800">
+                                Episode {episode.episode_number}
+                              </span>
+                            </div>
+                            <div>
+                              <Link
+                                to={`/watch/episode/${episode.id}`}
+                                className="px-3 py-1 text-xs font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+                              >
+                                Watch Now
+                              </Link>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
