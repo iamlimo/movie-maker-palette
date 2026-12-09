@@ -564,7 +564,6 @@ const Watch = () => {
         .from("episodes")
         .select("id, episode_number")
         .eq("season_id", currentEpisode.season_id)
-        .eq("status", "approved")
         .order("episode_number", { ascending: true });
 
       const currentIndex = siblings?.findIndex((episode) => episode.id === episodeId) ?? -1;
@@ -583,11 +582,12 @@ const Watch = () => {
               body: { contentId: id, episodeId: id, contentType: "episode", expiryHours: 24, delivery: nextOnly ? "direct" : "proxy" },
               headers: { Authorization: `Bearer ${accessToken}` },
             });
-            if (error) throw error;
-            const signedUrl =
-              typeof data?.signedUrl === "string" ? data.signedUrl : null;
-            if (signedUrl) {
-              cacheStreamUrl(id, signedUrl, undefined, streamScope);
+            if (!error) {
+              const signedUrl =
+                typeof data?.signedUrl === "string" ? data.signedUrl : null;
+              if (signedUrl) {
+                cacheStreamUrl(id, signedUrl, undefined, streamScope);
+              }
             }
           } catch (err) {
             console.warn("Adjacent stream prefetch error:", err);
@@ -597,11 +597,6 @@ const Watch = () => {
     } catch (err) {
       console.warn("Adjacent stream prefetch error:", err);
     }
-  };
-
-  const handleErrorDismiss = () => {
-    setError(null);
-    setErrorTitle("Access Denied");
   };
 
   const manualRetry = () => {
@@ -615,11 +610,6 @@ const Watch = () => {
   };
 
   const isLoading = loading || retryAttempt !== null;
-
-  const containerClassName = `relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-black ${
-    isLoading ? "opacity-90" : ""
-  }`;
-
   const typedContent = content as null | {
     title?: string;
     thumbnail_url?: string;
@@ -631,93 +621,74 @@ const Watch = () => {
     };
   };
 
-  const contentTitle =
-    contentType === "movie"
-      ? typedContent?.title ?? "Untitled Movie"
-      : `${typedContent?.seasons?.tv_shows?.title ?? "Show"} - S${typedContent?.seasons?.season_number ?? ""}E${typedContent?.episode_number ?? ""}: ${typedContent?.title ?? "Untitled Episode"}`;
+  if (isLoading) {
+    return (
+      <div className="fixed inset-0 z-50 flex h-screen w-screen items-center justify-center bg-black text-white">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          <p className="text-sm text-muted-foreground">
+            {retryAttempt ? `Verifying rental (${retryAttempt})...` : "Preparing video..."}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
-  const contentPoster =
-    contentType === "movie"
-      ? typedContent?.thumbnail_url ?? ""
-      : typedContent?.seasons?.tv_shows?.thumbnail_url ?? typedContent?.thumbnail_url ?? "";
+  if (error) {
+    return (
+      <div className="fixed inset-0 z-50 flex h-screen w-screen items-center justify-center bg-black px-6 text-white">
+        <div className="w-full max-w-md rounded-xl border border-white/10 bg-zinc-950 p-6 text-center">
+          <h1 className="text-xl font-semibold">{errorTitle}</h1>
+          <p className="mt-2 text-sm text-zinc-300">{error}</p>
+          <div className="mt-5 flex justify-center gap-3">
+            <button type="button" onClick={() => navigate(-1)} className="rounded-md border border-white/20 px-4 py-2 text-sm">
+              Go Back
+            </button>
+            <button type="button" onClick={manualRetry} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">
+              Retry
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!typedContent) {
+    return (
+      <div className="fixed inset-0 z-50 flex h-screen w-screen items-center justify-center bg-black px-6 text-white">
+        <div className="text-center">
+          <h1 className="text-xl font-semibold">Video Unavailable</h1>
+          <p className="mt-2 text-sm text-zinc-300">Content metadata could not be loaded.</p>
+        </div>
+      </div>
+    );
+  }
+
+  const contentTitle = contentType === "movie"
+    ? typedContent.title ?? "Untitled Movie"
+    : `${typedContent.seasons?.tv_shows?.title ?? "Show"} - S${typedContent.seasons?.season_number ?? ""}E${typedContent.episode_number ?? ""}: ${typedContent.title ?? "Untitled Episode"}`;
+
+  const contentPoster = contentType === "movie"
+    ? typedContent.thumbnail_url ?? ""
+    : typedContent.seasons?.tv_shows?.thumbnail_url ?? typedContent.thumbnail_url ?? "";
 
   return (
-    <div className={isNative ? "fixed inset-0 h-screen w-screen bg-black" : "flex flex-col h-full"}>
+    <div className={isNative ? "fixed inset-0 h-screen w-screen bg-black" : "flex h-full flex-col"}>
       <div className={isNative ? "h-full w-full" : "flex-1"}>
         <VideoPlayer
           key={videoUrl}
           src={videoUrl ?? ""}
           contentId={contentId ?? ""}
-          contentType={contentType as "movie" | "episode"}
-          title={typedContent.title}
-          poster={typedContent.thumbnail_url}
+          contentType={contentType === "episode" ? "episode" : "movie"}
+          title={contentTitle}
+          poster={contentPoster}
+          subtitleUrl={typedContent.subtitle_url}
           autoPlay
           immersive={isNative}
           className="h-full w-full"
-          onPlaybackError={handlePlaybackError}
         />
       </div>
-
-      {!isNative && (
-        <div className="p-4">
-          <h1 className="text-2xl font-bold">{typedContent.title}</h1>
-
-          {hasSeasons && (
-            <div className="mt-4">
-              <h2 className="text-xl font-semibold">Seasons</h2>
-              <div className="mt-2 space-y-2">
-                {typedContent.seasons.map((season) => (
-                  <div
-                    key={season.season_number}
-                    className="p-4 bg-gray-100 rounded-lg shadow-sm"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-sm font-semibold text-gray-700">
-                          Season {season.season_number}
-                        </span>
-                      </div>
-                      <div>
-                        <button
-                          onClick={handleWatchNext}
-                          className="px-3 py-1 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
-                        >
-                          Watch Next Episode
-                        </button>
-                      </div>
-                    </div>
-
-                    {season.episodes && season.episodes.length > 0 && (
-                      <div className="mt-2">
-                        {season.episodes.map((episode) => (
-                          <div
-                            key={episode.id}
-                            className="flex items-center justify-between p-2 bg-white rounded-md shadow-sm"
-                          >
-                            <div>
-                              <span className="text-sm font-semibold text-gray-800">
-                                Episode {episode.episode_number}
-                              </span>
-                            </div>
-                            <div>
-                              <Link
-                                to={`/watch/episode/${episode.id}`}
-                                className="px-3 py-1 text-xs font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
-                              >
-                                Watch Now
-                              </Link>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
+      {!isNative && <div className="p-4"><h1 className="text-2xl font-bold">{contentTitle}</h1></div>}
     </div>
   );
 };

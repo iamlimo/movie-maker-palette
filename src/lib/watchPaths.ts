@@ -29,7 +29,6 @@ export async function resolveWatchPath(
     .from('episodes')
     .select('id, episode_number')
     .eq('season_id', contentId)
-    .eq('status', 'approved')
     .order('episode_number', { ascending: true });
 
   if (episodesError || !episodesData?.length) {
