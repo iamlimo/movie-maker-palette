@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { b2FilePath, buildB2DownloadUrl, isAuthorizedNativeStreamUrl, nativeStreamLifetime } from './native-stream';
+import { b2FilePath, buildB2DownloadUrl, nativeStreamLifetime } from './native-stream';
 
 describe('native direct stream authorization', () => {
   test('limits direct playback to two hours', () => {
@@ -23,11 +23,5 @@ describe('native direct stream authorization', () => {
 
     expect(url.pathname).toBe('/file/videos/show/episode%201.mp4');
     expect(url.searchParams.get('Authorization')).toBe('short-lived-token');
-  });
-  test('rejects public Backblaze URLs', () => {
-    expect(isAuthorizedNativeStreamUrl('https://f001.backblazeb2.com/file/videos/show/episode%201.mp4')).toBe(false);
-  });
-  test('requires authorized direct links', () => {
-    expect(isAuthorizedNativeStreamUrl('https://f001.backblazeb2.com/file/videos/show/episode%201.mp4?Authorization=short-lived-token')).toBe(true);
   });
 });

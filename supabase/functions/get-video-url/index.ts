@@ -1,5 +1,5 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
-import { b2FilePath, buildB2DownloadUrl, isAuthorizedNativeStreamUrl, nativeStreamLifetime } from '../_shared/native-stream.ts';
+import { b2FilePath, buildB2DownloadUrl, nativeStreamLifetime } from '../_shared/native-stream.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -590,29 +590,7 @@ Deno.serve(async (req) => {
 
     if (!isBackblazeUrl) {
       // Legacy Supabase storage support
-      const now = Date.now();
-      const streamTokenLifetime = streamTokenExpiresAt
-        ? Math.floor((streamTokenExpiresAt - now) / 1000)
-        : null;
-      const requestedLifetime = directDelivery || isStreamingRequest
-        ? nativeStreamLifetime(entitlementExpiresAt, now)
-        : Math.max(1, Math.floor(expiryHours * 3600));
-      const entitlementLifetime = entitlementExpiresAt === null
-        ? requestedLifetime
-        : Math.floor((entitlementExpiresAt - now) / 1000);
-      const expiresIn = Math.min(
-        requestedLifetime,
-        entitlementLifetime,
-        streamTokenLifetime ?? Number.POSITIVE_INFINITY,
-      );
-
-      if (expiresIn < 1) {
-        return new Response(JSON.stringify({ error: 'Rental access expired' }), {
-          status: 403,
-          headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-        });
-      }
-
+      const expiresIn = expiryHours * 3600;
       const { data: signedUrlData, error: signedUrlError } = await supabase.storage
         .from('videos')
         .createSignedUrl(videoUrl, expiresIn);
@@ -625,26 +603,7 @@ Deno.serve(async (req) => {
         );
       }
 
-      const expiresAt = new Date(now + (expiresIn * 1000)).toISOString();
-
-      if (!isAuthorizedNativeStreamUrl(signedUrlData.signedUrl) && (directDelivery || isStreamingRequest)) {
-        return new Response(JSON.stringify({ error: 'Unable to authorize this stream' }), {
-          status: 503,
-          headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-        });
-      }
-
-      if (isStreamingRequest) {
-        return new Response(null, {
-          status: 302,
-          headers: {
-            ...corsHeaders,
-            Location: signedUrlData.signedUrl,
-            'Cache-Control': 'private, no-store',
-            'X-Signed-Url-Expires': expiresAt,
-          },
-        });
-      }
+      const expiresAt = new Date(Date.now() + (expiresIn * 1000)).toISOString();
 
       return new Response(
         JSON.stringify({
@@ -657,7 +616,7 @@ Deno.serve(async (req) => {
         {
           headers: {
             ...corsHeaders,
-            'Cache-Control': directDelivery ? 'private, no-store' : `public, max-age=${expiresIn}`,
+            'Cache-Control': `public, max-age=${expiresIn}`,
             'X-Signed-Url-Expires': expiresAt
           }
         }

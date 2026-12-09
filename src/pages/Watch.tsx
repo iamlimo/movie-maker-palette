@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
+import { useParams, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { VideoPlayer } from "@/components/VideoPlayer";
@@ -48,14 +48,6 @@ const cacheStreamUrl = (
     );
   } catch {
     // Ignore private-mode/storage failures.
-  }
-};
-
-const clearCachedStreamUrl = (contentId: string, scope = "web") => {
-  try {
-    window.sessionStorage.removeItem(`${STREAM_URL_CACHE_PREFIX}${scope}:${contentId}`);
-  } catch {
-    // Session storage is an optimization; playback must not depend on it.
   }
 };
 
@@ -597,100 +589,57 @@ const Watch = () => {
             if (signedUrl) {
               cacheStreamUrl(id, signedUrl, undefined, streamScope);
             }
-          } catch (error) {
-            console.warn(`[Watch] prefetch stream lookup failed for ${id}:`, error);
+          } catch (err) {
+            console.warn("Adjacent stream prefetch error:", err);
           }
         }),
       );
-    } catch (error) {
-      console.warn("[Watch] prefetchAdjacentEpisodeStreams failed:", error);
+    } catch (err) {
+      console.warn("Adjacent stream prefetch error:", err);
     }
   };
 
-  const handleRetry = () => {
+  const handleErrorDismiss = () => {
     setError(null);
     setErrorTitle("Access Denied");
-    setLoading(true);
-    checkAccessAndLoad(requestIdRef.current);
   };
 
-  const handlePlaybackError = () => {
-    if (contentId) clearCachedStreamUrl(contentId, streamScope);
+  const manualRetry = () => {
     const newRequestId = requestIdRef.current + 1;
     requestIdRef.current = newRequestId;
     setLoading(true);
     setError(null);
+    setErrorTitle("Access Denied");
     setRetryAttempt(null);
     void checkAccessAndLoad(newRequestId);
   };
 
-  const isEmbedded = location.pathname.startsWith("/embed/");
+  const isLoading = loading || retryAttempt !== null;
 
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full">
-        <Loader2 className="w-12 h-12 animate-spin text-primary" />
-      </div>
-    );
-  }
+  const containerClassName = `relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-black ${
+    isLoading ? "opacity-90" : ""
+  }`;
 
-  if (error) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full p-4 text-center">
-        <h1 className="text-xl font-semibold text-red-600">{errorTitle}</h1>
-        <p className="mt-2 text-sm text-gray-600">{error}</p>
-        <button
-          onClick={handleRetry}
-          className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
-
-  if (!content) {
-    return null;
-  }
-
-  const typedContent = content as {
+  const typedContent = content as null | {
     title?: string;
-    episode_number?: number;
     thumbnail_url?: string;
-    seasons?: Array<{
-      season_number?: number;
-      episodes?: Array<{
-        id?: string;
-        episode_number?: number;
-      }>;
-    }>;
+    subtitle_url?: string;
+    episode_number?: number | string;
+    seasons?: {
+      season_number?: number | string;
+      tv_shows?: { title?: string; thumbnail_url?: string };
+    };
   };
 
-  const hasSeasons = Array.isArray(typedContent.seasons) && typedContent.seasons.length > 0;
-  const firstSeason = hasSeasons ? typedContent.seasons[0] : null;
-  const hasEpisodes = Array.isArray(firstSeason?.episodes) && firstSeason.episodes.length > 0;
+  const contentTitle =
+    contentType === "movie"
+      ? typedContent?.title ?? "Untitled Movie"
+      : `${typedContent?.seasons?.tv_shows?.title ?? "Show"} - S${typedContent?.seasons?.season_number ?? ""}E${typedContent?.episode_number ?? ""}: ${typedContent?.title ?? "Untitled Episode"}`;
 
-  const handleWatchNext = async () => {
-    if (!hasEpisodes) return;
-    const nextEpisode = firstSeason.episodes.find(
-      (ep) => ep.id !== contentId && ep.episode_number === (typedContent.episode_number ?? 0) + 1,
-    );
-    if (!nextEpisode) return;
-    const nextEpisodeId = nextEpisode.id;
-
-    setLoading(true);
-    setError(null);
-    setErrorTitle("Access Denied");
-
-    // Prefetch the next episode stream in the background
-    prefetchAdjacentEpisodeStreams(nextEpisodeId, (await supabase.auth.getSession()).data.session.access_token, true);
-
-    // Navigate to the next episode directly
-    navigate(`/watch/episode/${nextEpisodeId}`, {
-      replace: true,
-      state: { fromSeasonId: contentId },
-    });
-  };
+  const contentPoster =
+    contentType === "movie"
+      ? typedContent?.thumbnail_url ?? ""
+      : typedContent?.seasons?.tv_shows?.thumbnail_url ?? typedContent?.thumbnail_url ?? "";
 
   return (
     <div className={isNative ? "fixed inset-0 h-screen w-screen bg-black" : "flex flex-col h-full"}>
