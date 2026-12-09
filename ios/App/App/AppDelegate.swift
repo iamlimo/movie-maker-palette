@@ -18,9 +18,21 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // Portrait is the app default. Landscape is enabled only by an active
     // native video player through the forceLandscape preference.
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        if UserDefaults.standard.bool(forKey: "forceLandscape") {
-            return .landscape
+        if let bridgeViewController = window?.rootViewController as? CAPBridgeViewController {
+            let pluginMask = UIInterfaceOrientationMask(rawValue: bridgeViewController.supportedOrientations.rawValue)
+
+            if UserDefaults.standard.bool(forKey: "forceLandscape") {
+                if pluginMask == .portrait || pluginMask.rawValue == 0 {
+                    return .landscape
+                }
+                return pluginMask
+            }
+
+            if pluginMask.rawValue != 0 {
+                return pluginMask
+            }
         }
+
         if UIDevice.current.userInterfaceIdiom == .pad {
             return .allButUpsideDown
         }

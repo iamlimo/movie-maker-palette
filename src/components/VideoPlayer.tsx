@@ -2,10 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
-import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { StatusBar, Style } from "@capacitor/status-bar";
-import { ExoPlayer } from "@/plugins/exo-player";
-import { Preferences } from "@capacitor/preferences";
 import {
   MediaPlayer,
   MediaProvider,
@@ -19,7 +16,10 @@ import {
 } from "@vidstack/react/player/layouts/default";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { restorePortraitOrientation } from "@/lib/deviceOrientation";
+import {
+  lockLandscapeOrientation,
+  restorePortraitOrientation,
+} from "@/lib/deviceOrientation";
 
 interface VideoPlayerProps {
   src?: string;
@@ -122,25 +122,7 @@ export const VideoPlayer = ({
         StatusBar.hide();
       }
 
-      if (Capacitor.isPluginAvailable("ScreenOrientation")) {
-        void ScreenOrientation.lock({ orientation: "landscape" }).catch(() =>
-          ScreenOrientation.lock({ orientation: "landscape-primary" }).catch(
-            () => undefined,
-          ),
-        );
-        try {
-          if (ExoPlayer && typeof ExoPlayer.lockOrientation === "function") {
-            void ExoPlayer.lockOrientation().catch(() => {});
-          }
-        } catch (e) {
-          // ignore
-        }
-        try {
-          void Preferences.set({ key: "forceLandscape", value: "true" });
-        } catch (e) {
-          // ignore
-        }
-      }
+      void lockLandscapeOrientation();
     } catch (e) {
       // non-fatal
     }

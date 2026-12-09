@@ -4,7 +4,6 @@ import Hls from "hls.js";
 import "plyr/dist/plyr.css";
 import "./MobileMoviePlayer.css";
 import { Capacitor } from "@capacitor/core";
-import { ScreenOrientation } from "@capacitor/screen-orientation";
 import { StatusBar } from "@capacitor/status-bar";
 import {
   Play,
@@ -15,7 +14,10 @@ import {
   Minimize,
   Eye,
 } from "lucide-react";
-import { restorePortraitOrientation } from "@/lib/deviceOrientation";
+import {
+  lockLandscapeOrientation,
+  restorePortraitOrientation,
+} from "@/lib/deviceOrientation";
 
 interface MobilePlayerProps {
   streamUrl: string;
@@ -92,7 +94,7 @@ const MobileMoviePlayer: React.FC<MobilePlayerProps> = ({
           Capacitor.isPluginAvailable &&
           Capacitor.isPluginAvailable("ScreenOrientation")
         ) {
-          await ScreenOrientation.lock({ orientation: "landscape" });
+          await lockLandscapeOrientation();
         }
       } catch (err) {
         // eslint-disable-next-line no-console
