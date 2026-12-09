@@ -132,19 +132,8 @@ const Watch = () => {
 
       const raw = data as Record<string, unknown> | null;
       if (error) {
-        let errorBody: unknown = raw;
-        const context = (error as { context?: unknown }).context;
-        if (context instanceof Response) {
-          try {
-            errorBody = await context.clone().json();
-          } catch {
-            errorBody = await context.clone().text().catch(() => null);
-          }
-        }
         console.warn(`[Watch] ${requestLabel} failed:`, {
-          message: error.message,
-          status: context instanceof Response ? context.status : undefined,
-          errorBody,
+          error,
           response: raw,
         });
         const signedUrlFromError =
