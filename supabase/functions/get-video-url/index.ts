@@ -84,8 +84,7 @@ function getB2Credentials() {
   return {
     keyId:
       Deno.env.get('BACKBLAZE_B2_APPLICATION_KEY_ID') ||
-      Deno.env.get('BACKBLAZE_API_KEY_ID') ||
-      Deno.env.get('BACKBLAZE_API_KEY_ID_ID'),
+      Deno.env.get('BACKBLAZE_API_KEY_ID'),
     appKey:
       Deno.env.get('BACKBLAZE_B2_APPLICATION_KEY') ||
       Deno.env.get('BACKBLAZE_API_KEY'),
@@ -552,43 +551,85 @@ Deno.serve(async (req) => {
             },
           );
         } catch (signingError) {
-          console.error('Backblaze signing failed; returning checked direct URL fallback:', {
+          const detail = signingError instanceof Error ? signingError.message : String(signingError);
+          console.error('Backblaze signing failed:', {
             contentId,
             contentType,
-            error: signingError instanceof Error ? signingError.message : String(signingError),
+            error: detail,
           });
+          if (isStreamingRequest || directDelivery) {
+            return new Response(JSON.stringify({
+              error: 'Unable to authorize this Backblaze stream',
+              source: 'backblaze-signing-unavailable',
+              reason: 'backblaze_signing_failed',
+              detail,
+            }), {
+              status: 503,
+              headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+            });
+          }
         }
       }
 
       if (isStreamingRequest || directDelivery) {
-        return new Response(JSON.stringify({
-          error: 'Unable to authorize this Backblaze stream',
-          source: 'backblaze-signing-unavailable',
-        }), {
-          status: 503,
-          headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-        });
-      }
+        if (!filePath) {
+          console.error('Backblaze file path could not be resolved:', {
+            contentId,
+            contentType,
+            videoUrl,
+            bucketName: b2BucketName,
+          });
+          return new Response(JSON.stringify({
+            error: 'Unable to map this media URL to the configured Backblaze bucket',
+            source: 'backblaze-file-path-unavailable',
+            reason: 'invalid_backblaze_file_path',
+          }), {
+            status: 503,
+            headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+          });
+        }
 
-      console.warn('Using stored Backblaze URL after signing configuration fallback:', {
-        contentId,
-        contentType,
-      });
-      return new Response(
-        JSON.stringify({
-          success: true,
-          signedUrl: videoUrl,
-          expiresAt: new Date(now + lifetime * 1000).toISOString(),
-          message: 'Authorized media URL returned after signing fallback',
-          source: 'backblaze-direct-fallback',
-        }),
-        {
-          headers: {
-            ...corsHeaders,
-            'Cache-Control': 'private, no-store',
+        if (!b2KeyId || !b2AppKey || !b2BucketName || !b2BucketId) {
+          console.error('Backblaze signing configuration is incomplete:', {
+            contentId,
+            contentType,
+            missing: {
+              keyId: !b2KeyId,
+              appKey: !b2AppKey,
+              bucketName: !b2BucketName,
+              bucketId: !b2BucketId,
+            },
+          });
+          return new Response(JSON.stringify({
+            error: 'Native video signing is not configured',
+            source: 'backblaze-signing-unavailable',
+            reason: 'missing_backblaze_configuration',
+          }), {
+            status: 503,
+            headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+          });
+        }
+
+        console.warn('Using stored Backblaze URL after signing configuration fallback:', {
+          contentId,
+          contentType,
+        });
+        return new Response(
+          JSON.stringify({
+            success: true,
+            signedUrl: videoUrl,
+            expiresAt: new Date(now + lifetime * 1000).toISOString(),
+            message: 'Authorized media URL returned after signing fallback',
+            source: 'backblaze-direct-fallback',
+          }),
+          {
+            headers: {
+              ...corsHeaders,
+              'Cache-Control': 'private, no-store',
+            },
           },
-        },
-      );
+        );
+      }
     }
 
     if (!isBackblazeUrl) {
