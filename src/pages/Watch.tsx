@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useLocation, useNavigate } from "react-router-dom";
+import { useParams, useLocation, useNavigate, Link } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { VideoPlayer } from "@/components/VideoPlayer";
@@ -48,6 +48,14 @@ const cacheStreamUrl = (
     );
   } catch {
     // Ignore private-mode/storage failures.
+  }
+};
+
+const clearCachedStreamUrl = (contentId: string, scope = "web") => {
+  try {
+    window.sessionStorage.removeItem(`${STREAM_URL_CACHE_PREFIX}${scope}:${contentId}`);
+  } catch {
+    // Session storage is an optimization; playback must not depend on it.
   }
 };
 
@@ -143,7 +151,7 @@ const Watch = () => {
         if (signedUrlFromError) {
           return { url: signedUrlFromError };
         }
-        return fallbackUrl ? { url: fallbackUrl } : null;
+        return isNative ? null : fallbackUrl ? { url: fallbackUrl } : null;
       }
 
       const signedUrl =
@@ -159,15 +167,15 @@ const Watch = () => {
             ? (raw.data as { expiresAt: string }).expiresAt
             : undefined;
 
-      const resolvedUrl = signedUrl || fallbackUrl;
-      if (resolvedUrl && contentId) {
+      const resolvedUrl = signedUrl || (!isNative ? fallbackUrl : null);
+      if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
       return resolvedUrl ? { url: resolvedUrl } : null;
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
-      const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
-      return cachedUrl ? { url: cachedUrl } : fallbackUrl ? { url: fallbackUrl } : null;
+      const cachedUrl = !isNative && contentId ? getCachedStreamUrl(contentId, streamScope) : null;
+      return cachedUrl ? { url: cachedUrl } : !isNative && fallbackUrl ? { url: fallbackUrl } : null;
     }
   };
 
@@ -587,118 +595,175 @@ const Watch = () => {
             if (signedUrl) {
               cacheStreamUrl(id, signedUrl, undefined, streamScope);
             }
-          } catch (err) {
-            console.warn("Adjacent stream prefetch error:", err);
+          } catch (error) {
+            console.warn(`[Watch] prefetch stream lookup failed for ${id}:`, error);
           }
         }),
       );
-    } catch (err) {
-      console.warn("Adjacent stream prefetch error:", err);
+    } catch (error) {
+      console.warn("[Watch] prefetchAdjacentEpisodeStreams failed:", error);
     }
   };
 
-  const handleErrorDismiss = () => {
+  const handleRetry = () => {
     setError(null);
     setErrorTitle("Access Denied");
+    setLoading(true);
+    checkAccessAndLoad(requestIdRef.current);
   };
 
-  const manualRetry = () => {
+  const handlePlaybackError = () => {
+    if (contentId) clearCachedStreamUrl(contentId, streamScope);
     const newRequestId = requestIdRef.current + 1;
     requestIdRef.current = newRequestId;
     setLoading(true);
     setError(null);
-    setErrorTitle("Access Denied");
     setRetryAttempt(null);
     void checkAccessAndLoad(newRequestId);
   };
 
-  const isLoading = loading || retryAttempt !== null;
+  const isEmbedded = location.pathname.startsWith("/embed/");
 
-  const containerClassName = `relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-black ${
-    isLoading ? "opacity-90" : ""
-  }`;
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full">
+        <Loader2 className="w-12 h-12 animate-spin text-primary" />
+      </div>
+    );
+  }
 
-  const typedContent = content as null | {
+  if (error) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full p-4 text-center">
+        <h1 className="text-xl font-semibold text-red-600">{errorTitle}</h1>
+        <p className="mt-2 text-sm text-gray-600">{error}</p>
+        <button
+          onClick={handleRetry}
+          className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  if (!content) {
+    return null;
+  }
+
+  const typedContent = content as {
     title?: string;
+    episode_number?: number;
     thumbnail_url?: string;
-    subtitle_url?: string;
-    episode_number?: number | string;
-    seasons?: {
-      season_number?: number | string;
-      tv_shows?: { title?: string; thumbnail_url?: string };
-    };
+    seasons?: Array<{
+      season_number?: number;
+      episodes?: Array<{
+        id?: string;
+        episode_number?: number;
+      }>;
+    }>;
   };
 
-  const contentTitle =
-    contentType === "movie"
-      ? typedContent?.title ?? "Untitled Movie"
-      : `${typedContent?.seasons?.tv_shows?.title ?? "Show"} - S${typedContent?.seasons?.season_number ?? ""}E${typedContent?.episode_number ?? ""}: ${typedContent?.title ?? "Untitled Episode"}`;
+  const hasSeasons = Array.isArray(typedContent.seasons) && typedContent.seasons.length > 0;
+  const firstSeason = hasSeasons ? typedContent.seasons[0] : null;
+  const hasEpisodes = Array.isArray(firstSeason?.episodes) && firstSeason.episodes.length > 0;
 
-  const contentPoster =
-    contentType === "movie"
-      ? typedContent?.thumbnail_url ?? ""
-      : typedContent?.seasons?.tv_shows?.thumbnail_url ?? typedContent?.thumbnail_url ?? "";
+  const handleWatchNext = async () => {
+    if (!hasEpisodes) return;
+    const nextEpisode = firstSeason.episodes.find(
+      (ep) => ep.id !== contentId && ep.episode_number === (typedContent.episode_number ?? 0) + 1,
+    );
+    if (!nextEpisode) return;
+    const nextEpisodeId = nextEpisode.id;
+
+    setLoading(true);
+    setError(null);
+    setErrorTitle("Access Denied");
+
+    // Prefetch the next episode stream in the background
+    prefetchAdjacentEpisodeStreams(nextEpisodeId, (await supabase.auth.getSession()).data.session.access_token, true);
+
+    // Navigate to the next episode directly
+    navigate(`/watch/episode/${nextEpisodeId}`, {
+      replace: true,
+      state: { fromSeasonId: contentId },
+    });
+  };
 
   return (
-    <div className="flex h-full w-full flex-col">
+    <div className="flex flex-col h-full">
       <div className="flex-1">
-        <div className={containerClassName} ref={fullscreenContainerRef}>
-          {error ? (
-            <div className="flex h-full w-full flex-col items-center justify-center p-4 text-center">
-              <h1 className="text-2xl font-bold text-white">
-                {errorTitle || "Access Denied"}
-              </h1>
-              <p className="mt-2 text-lg text-gray-300">
-                {error === "Invalid content"
-                  ? "The content you are trying to access is not valid."
-                  : error}
-              </p>
-              <div className="mt-4 flex items-center justify-center gap-3">
-                {errorTitle === "Verification timed out" ? (
-                  <button
-                    onClick={manualRetry}
-                    className="rounded bg-green-600 px-4 py-2 text-lg font-semibold text-white transition-all hover:bg-green-500"
-                  >
-                    Retry Verification
-                  </button>
-                ) : null}
-                <button
-                  onClick={() => navigate(-1)}
-                  className="rounded bg-primary px-4 py-2 text-lg font-semibold text-primary-foreground"
+        <VideoPlayer
+          key={videoUrl}
+          src={videoUrl ?? ""}
+          contentId={contentId ?? ""}
+          contentType={contentType as "movie" | "episode"}
+          title={typedContent.title}
+          poster={typedContent.thumbnail_url}
+          autoPlay
+          immersive={isNative}
+          className="h-full w-full"
+          onPlaybackError={handlePlaybackError}
+        />
+      </div>
+
+      <div className="p-4">
+        <h1 className="text-2xl font-bold">{typedContent.title}</h1>
+
+        {hasSeasons && (
+          <div className="mt-4">
+            <h2 className="text-xl font-semibold">Seasons</h2>
+            <div className="mt-2 space-y-2">
+              {typedContent.seasons.map((season) => (
+                <div
+                  key={season.season_number}
+                  className="p-4 bg-gray-100 rounded-lg shadow-sm"
                 >
-                  Go Back
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {isLoading && (
-                <div className="absolute inset-0 z-10 flex h-full w-full flex-col items-center justify-center bg-black bg-opacity-75">
-                  <Loader2 className="h-12 w-12 animate-spin text-white" />
-                  <p className="mt-4 text-lg text-white">
-                    {retryAttempt !== null
-                      ? `Verifying access... (${retryAttempt}/20)`
-                      : "Loading video..."}
-                  </p>
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <span className="text-sm font-semibold text-gray-700">
+                        Season {season.season_number}
+                      </span>
+                    </div>
+                    <div>
+                      <button
+                        onClick={handleWatchNext}
+                        className="px-3 py-1 text-sm font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+                      >
+                        Watch Next Episode
+                      </button>
+                    </div>
+                  </div>
+
+                  {season.episodes && season.episodes.length > 0 && (
+                    <div className="mt-2">
+                      {season.episodes.map((episode) => (
+                        <div
+                          key={episode.id}
+                          className="flex items-center justify-between p-2 bg-white rounded-md shadow-sm"
+                        >
+                          <div>
+                            <span className="text-sm font-semibold text-gray-800">
+                              Episode {episode.episode_number}
+                            </span>
+                          </div>
+                          <div>
+                            <Link
+                              to={`/watch/episode/${episode.id}`}
+                              className="px-3 py-1 text-xs font-semibold text-white bg-primary rounded-md shadow-sm hover:bg-primary/90"
+                            >
+                              Watch Now
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-              {videoUrl && content ? (
-                <VideoPlayer
-                  key={videoUrl}
-                  src={videoUrl}
-                  contentId={contentId ?? ""}
-                  contentType={contentType as "movie" | "episode"}
-                  title={contentTitle}
-                  poster={contentPoster}
-                  subtitleUrl={typedContent?.subtitle_url}
-                  autoPlay
-                  immersive={isNative}
-                  className="h-full w-full"
-                />
-              ) : null}
-            </>
-          )}
-        </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
