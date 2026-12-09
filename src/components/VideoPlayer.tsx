@@ -19,6 +19,7 @@ import {
 } from "@vidstack/react/player/layouts/default";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { restorePortraitOrientation } from "@/lib/deviceOrientation";
 
 interface VideoPlayerProps {
   src?: string;
@@ -68,29 +69,8 @@ export const VideoPlayer = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<MediaPlayerInstance | null>(null);
 
-  const restoreNativePlayerLayout = useCallback(async () => {
-    if (!Capacitor.isNativePlatform()) return;
-
-    await Promise.allSettled([
-      Capacitor.isPluginAvailable("ScreenOrientation")
-        ? ScreenOrientation.unlock()
-        : Promise.resolve(),
-      ExoPlayer && typeof ExoPlayer.unlockOrientation === "function"
-        ? ExoPlayer.unlockOrientation()
-        : Promise.resolve(),
-      Preferences.set({ key: "forceLandscape", value: "false" }),
-      Capacitor.isPluginAvailable("StatusBar")
-        ? (async () => {
-            await StatusBar.setOverlaysWebView({ overlay: false });
-            await StatusBar.show();
-            await StatusBar.setStyle({ style: Style.Light });
-          })()
-        : Promise.resolve(),
-    ]);
-  }, []);
-
   const handleClose = useCallback(async () => {
-    await restoreNativePlayerLayout();
+    await restorePortraitOrientation();
 
     if (onBack) {
       onBack();
@@ -103,7 +83,7 @@ export const VideoPlayer = ({
     }
 
     window.location.href = "/";
-  }, [onBack, restoreNativePlayerLayout]);
+  }, [onBack]);
 
   const isTypingTarget = (target: EventTarget | null) => {
     const node = target as HTMLElement | null;
@@ -123,12 +103,11 @@ export const VideoPlayer = ({
   }, [src]);
 
   useEffect(() => {
-    // Ensure that if native screen orientation was locked by other components/plugins,
-    // we unlock it when this player unmounts so the app returns to normal auto-rotation.
+    // Always leave native players in portrait when this component unmounts.
     return () => {
-      void restoreNativePlayerLayout();
+      void restorePortraitOrientation();
     };
-  }, [restoreNativePlayerLayout]);
+  }, []);
 
   useEffect(() => {
     // When in immersive mode on native platforms, request a strict landscape
@@ -138,9 +117,9 @@ export const VideoPlayer = ({
 
     try {
       if (Capacitor.isPluginAvailable("StatusBar")) {
-        void StatusBar.setOverlaysWebView({ overlay: true });
-        void StatusBar.setStyle({ style: Style.Dark });
-        void StatusBar.hide();
+        StatusBar.setOverlaysWebView({ overlay: true });
+        StatusBar.setStyle({ style: Style.Dark });
+        StatusBar.hide();
       }
 
       if (Capacitor.isPluginAvailable("ScreenOrientation")) {
@@ -167,9 +146,18 @@ export const VideoPlayer = ({
     }
 
     return () => {
-      void restoreNativePlayerLayout();
+      void restorePortraitOrientation();
+
+      try {
+        if (Capacitor.isPluginAvailable("StatusBar")) {
+          StatusBar.show();
+          StatusBar.setStyle({ style: Style.Light });
+        }
+      } catch (e) {
+        // ignore
+      }
     };
-  }, [immersive, restoreNativePlayerLayout]);
+  }, [immersive]);
 
   useEffect(() => {
     const handleContextMenu = (event: MouseEvent) => {

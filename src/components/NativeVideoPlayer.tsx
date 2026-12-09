@@ -5,6 +5,7 @@ import { StatusBar } from "@capacitor/status-bar";
 import { useVideoProgress } from "@/hooks/useVideoProgress";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
+import { restorePortraitOrientation } from "@/lib/deviceOrientation";
 
 interface NativeVideoPlayerProps {
   contentId: string;
@@ -236,10 +237,8 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   // Force hardware orientation to landscape on native apps and hide status bar
   useEffect(() => {
     const restoreAppProfileLayout = async () => {
+      await restorePortraitOrientation();
       try {
-        if (typeof ScreenOrientation?.unlock === "function") {
-          await ScreenOrientation.unlock();
-        }
         if (typeof StatusBar?.show === "function") {
           await StatusBar.show();
         }
@@ -254,6 +253,8 @@ const NativeVideoPlayer: React.FC<NativeVideoPlayerProps> = ({
   }, []);
 
   const handleBackNavigation = async () => {
+    await restorePortraitOrientation();
+
     try {
       const media = videoRef.current;
       if (media) {

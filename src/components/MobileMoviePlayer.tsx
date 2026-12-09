@@ -15,6 +15,7 @@ import {
   Minimize,
   Eye,
 } from "lucide-react";
+import { restorePortraitOrientation } from "@/lib/deviceOrientation";
 
 interface MobilePlayerProps {
   streamUrl: string;
@@ -115,12 +116,7 @@ const MobileMoviePlayer: React.FC<MobilePlayerProps> = ({
 
     const handleExit = async () => {
       try {
-        if (
-          Capacitor.isPluginAvailable &&
-          Capacitor.isPluginAvailable("ScreenOrientation")
-        ) {
-          await ScreenOrientation.unlock();
-        }
+        await restorePortraitOrientation();
         if (
           Capacitor.isPluginAvailable &&
           Capacitor.isPluginAvailable("StatusBar")

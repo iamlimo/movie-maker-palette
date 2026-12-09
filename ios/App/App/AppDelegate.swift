@@ -9,18 +9,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // Firebase (Cloud Messaging) must be configured before any push work.
         FirebaseApp.configure()
+
+        // Never inherit a stale landscape flag across app launches.
+        UserDefaults.standard.set(false, forKey: "forceLandscape")
         return true
     }
 
-    // Honor a UserDefaults flag `forceLandscape` so JavaScript can request the
-    // app to present in landscape even if the device rotation lock is enabled.
-    // This is a best-effort approach that reads a simple boolean flag.
+    // Portrait is the app default. Landscape is enabled only by an active
+    // native video player through the forceLandscape preference.
     func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        let force = UserDefaults.standard.bool(forKey: "forceLandscape")
-        if force {
+        if UserDefaults.standard.bool(forKey: "forceLandscape") {
             return .landscape
         }
-        return .allButUpsideDown
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return .allButUpsideDown
+        }
+        return .portrait
     }
 
     func applicationWillResignActive(_ application: UIApplication) {
