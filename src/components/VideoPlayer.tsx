@@ -68,7 +68,30 @@ export const VideoPlayer = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<MediaPlayerInstance | null>(null);
 
-  const handleClose = useCallback(() => {
+  const restoreNativePlayerLayout = useCallback(async () => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    await Promise.allSettled([
+      Capacitor.isPluginAvailable("ScreenOrientation")
+        ? ScreenOrientation.unlock()
+        : Promise.resolve(),
+      ExoPlayer && typeof ExoPlayer.unlockOrientation === "function"
+        ? ExoPlayer.unlockOrientation()
+        : Promise.resolve(),
+      Preferences.set({ key: "forceLandscape", value: "false" }),
+      Capacitor.isPluginAvailable("StatusBar")
+        ? (async () => {
+            await StatusBar.setOverlaysWebView({ overlay: false });
+            await StatusBar.show();
+            await StatusBar.setStyle({ style: Style.Light });
+          })()
+        : Promise.resolve(),
+    ]);
+  }, []);
+
+  const handleClose = useCallback(async () => {
+    await restoreNativePlayerLayout();
+
     if (onBack) {
       onBack();
       return;
@@ -80,7 +103,7 @@ export const VideoPlayer = ({
     }
 
     window.location.href = "/";
-  }, [onBack]);
+  }, [onBack, restoreNativePlayerLayout]);
 
   const isTypingTarget = (target: EventTarget | null) => {
     const node = target as HTMLElement | null;
@@ -103,20 +126,9 @@ export const VideoPlayer = ({
     // Ensure that if native screen orientation was locked by other components/plugins,
     // we unlock it when this player unmounts so the app returns to normal auto-rotation.
     return () => {
-      try {
-        if (
-          Capacitor.isPluginAvailable &&
-          Capacitor.isPluginAvailable("ScreenOrientation")
-        ) {
-          ScreenOrientation.unlock();
-        }
-      } catch (error) {
-        // keep non-fatal: log for visibility
-        // eslint-disable-next-line no-console
-        console.warn("ScreenOrientation unlock failed:", error);
-      }
+      void restoreNativePlayerLayout();
     };
-  }, []);
+  }, [restoreNativePlayerLayout]);
 
   useEffect(() => {
     // When in immersive mode on native platforms, request a strict landscape
@@ -126,9 +138,9 @@ export const VideoPlayer = ({
 
     try {
       if (Capacitor.isPluginAvailable("StatusBar")) {
-        StatusBar.setOverlaysWebView({ overlay: true });
-        StatusBar.setStyle({ style: Style.Dark });
-        StatusBar.hide();
+        void StatusBar.setOverlaysWebView({ overlay: true });
+        void StatusBar.setStyle({ style: Style.Dark });
+        void StatusBar.hide();
       }
 
       if (Capacitor.isPluginAvailable("ScreenOrientation")) {
@@ -155,38 +167,9 @@ export const VideoPlayer = ({
     }
 
     return () => {
-      try {
-        if (Capacitor.isPluginAvailable("ScreenOrientation")) {
-          void ScreenOrientation.unlock();
-        }
-      } catch (e) {
-        // ignore
-      }
-
-      try {
-        if (ExoPlayer && typeof ExoPlayer.unlockOrientation === "function") {
-          void ExoPlayer.unlockOrientation().catch(() => {});
-        }
-      } catch (e) {
-        // ignore
-      }
-
-      try {
-        void Preferences.set({ key: "forceLandscape", value: "false" });
-      } catch (e) {
-        // ignore
-      }
-
-      try {
-        if (Capacitor.isPluginAvailable("StatusBar")) {
-          StatusBar.show();
-          StatusBar.setStyle({ style: Style.Light });
-        }
-      } catch (e) {
-        // ignore
-      }
+      void restoreNativePlayerLayout();
     };
-  }, [immersive]);
+  }, [immersive, restoreNativePlayerLayout]);
 
   useEffect(() => {
     const handleContextMenu = (event: MouseEvent) => {
@@ -347,7 +330,6 @@ export const VideoPlayer = ({
         </div>
       </div>
 
-
       {playerError ? (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/85 px-6">
           <div className="max-w-md rounded-2xl border border-white/10 bg-white/5 p-6 text-center backdrop-blur-sm">
@@ -423,7 +405,6 @@ export const VideoPlayer = ({
           </div>
         </div>
       )}
-
 
       {!poster && !src && !playerError && (
         <div className="absolute inset-0 z-10 bg-black/30">
