@@ -23,32 +23,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             
         }
 
-        if let bridgeViewController = window?.rootViewController as? CAPBridgeViewController {
-            var mask: UIInterfaceOrientationMask = []
-
-            for orientation in bridgeViewController.supportedOrientations {
-                switch orientation {
-                case UIInterfaceOrientation.portrait.rawValue:
-                    mask.insert(.portrait)
-                case UIInterfaceOrientation.portraitUpsideDown.rawValue:
-                    mask.insert(.portraitUpsideDown)
-                case UIInterfaceOrientation.landscapeLeft.rawValue:
-                    mask.insert(.landscapeLeft)
-                case UIInterfaceOrientation.landscapeRight.rawValue:
-                    mask.insert(.landscapeRight)
-                default:
-                    break
-                }
-            }
-
-            if mask.rawValue != 0 {
-                return mask
-            }
-        }
-
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            return .allButUpsideDown
-        }
         return .portrait
     }
 
