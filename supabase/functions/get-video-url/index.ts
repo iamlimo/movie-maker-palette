@@ -13,10 +13,21 @@ interface B2AuthResponse {
   authorizationToken: string;
   apiUrl: string;
   downloadUrl: string;
+  allowed?: {
+    bucketId?: string | null;
+    bucketName?: string | null;
+  };
 }
 
 interface B2SignedUrlResponse {
   authorizationToken: string;
+}
+
+interface B2BucketListResponse {
+  buckets?: Array<{
+    bucketId: string;
+    bucketName: string;
+  }>;
 }
 
 type VideoContentType = 'movie' | 'episode';
@@ -89,7 +100,7 @@ function getB2Credentials() {
       Deno.env.get('BACKBLAZE_B2_APPLICATION_KEY') ||
       Deno.env.get('BACKBLAZE_API_KEY'),
     bucketName: Deno.env.get('BACKBLAZE_B2_BUCKET_NAME'),
-    bucketId: Deno.env.get('BACKBLAZE_B2_BUCKET_ID'),
+    bucketId: Deno.env.get('BACKBLAZE_B2_BUCKET_ID') ?? null,
   };
 }
 
@@ -182,6 +193,39 @@ async function getB2DownloadAuthorization(
 
   const data = await response.json() as B2SignedUrlResponse;
   return data.authorizationToken;
+}
+
+async function resolveB2BucketId(
+  authData: B2AuthResponse,
+  configuredBucketName: string,
+  configuredBucketId: string | null,
+): Promise<string | null> {
+  if (configuredBucketId) return configuredBucketId;
+
+  const allowed = authData.allowed;
+  if (
+    allowed?.bucketId &&
+    (!allowed.bucketName || allowed.bucketName === configuredBucketName)
+  ) {
+    return allowed.bucketId;
+  }
+
+  const response = await fetch(`${authData.apiUrl}/b2api/v2/b2_list_buckets`, {
+    method: 'POST',
+    headers: {
+      'Authorization': authData.authorizationToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ bucketName: configuredBucketName }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Backblaze bucket lookup failed: ${response.status}`);
+  }
+
+  const data = await response.json() as B2BucketListResponse;
+  const match = data.buckets?.find((bucket) => bucket.bucketName === configuredBucketName);
+  return match?.bucketId || null;
 }
 
 Deno.serve(async (req) => {
@@ -482,7 +526,7 @@ Deno.serve(async (req) => {
         keyId: b2KeyId,
         appKey: b2AppKey,
         bucketName: b2BucketName,
-        bucketId: b2BucketId,
+        bucketId: configuredB2BucketId,
       } = getB2Credentials();
       const filePath = b2BucketName ? b2FilePath(videoUrl, b2BucketName) : null;
       const now = Date.now();
@@ -505,12 +549,22 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
       }
 
-      if (filePath && b2KeyId && b2AppKey && b2BucketName && b2BucketId) {
+      if (filePath && b2KeyId && b2AppKey && b2BucketName) {
         try {
           const authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
+          const resolvedB2BucketId = await resolveB2BucketId(
+            authData,
+            b2BucketName,
+            configuredB2BucketId,
+          );
+
+          if (!resolvedB2BucketId) {
+            throw new Error(`Could not resolve bucket ID for ${b2BucketName}`);
+          }
+
           const downloadAuthorization = await getB2DownloadAuthorization(
             authData,
-            b2BucketId,
+            resolvedB2BucketId,
             filePath,
             lifetime,
           );
@@ -557,17 +611,15 @@ Deno.serve(async (req) => {
             contentType,
             error: detail,
           });
-          if (isStreamingRequest || directDelivery) {
-            return new Response(JSON.stringify({
-              error: 'Unable to authorize this Backblaze stream',
-              source: 'backblaze-signing-unavailable',
-              reason: 'backblaze_signing_failed',
-              detail,
-            }), {
-              status: 503,
-              headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
-            });
-          }
+          return new Response(JSON.stringify({
+            error: 'Unable to authorize this Backblaze stream',
+            source: 'backblaze-signing-unavailable',
+            reason: 'backblaze_signing_failed',
+            detail,
+          }), {
+            status: 503,
+            headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+          });
         }
       }
 
@@ -589,7 +641,7 @@ Deno.serve(async (req) => {
           });
         }
 
-        if (!b2KeyId || !b2AppKey || !b2BucketName || !b2BucketId) {
+        if (!b2KeyId || !b2AppKey || !b2BucketName) {
           console.error('Backblaze signing configuration is incomplete:', {
             contentId,
             contentType,
@@ -597,7 +649,6 @@ Deno.serve(async (req) => {
               keyId: !b2KeyId,
               appKey: !b2AppKey,
               bucketName: !b2BucketName,
-              bucketId: !b2BucketId,
             },
           });
           return new Response(JSON.stringify({
@@ -609,27 +660,15 @@ Deno.serve(async (req) => {
             headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
           });
         }
-
-        console.warn('Using stored Backblaze URL after signing configuration fallback:', {
-          contentId,
-          contentType,
-        });
-        return new Response(
-          JSON.stringify({
-            success: true,
-            signedUrl: videoUrl,
-            expiresAt: new Date(now + lifetime * 1000).toISOString(),
-            message: 'Authorized media URL returned after signing fallback',
-            source: 'backblaze-direct-fallback',
-          }),
-          {
-            headers: {
-              ...corsHeaders,
-              'Cache-Control': 'private, no-store',
-            },
-          },
-        );
       }
+
+      return new Response(JSON.stringify({
+        error: 'Unable to generate a Backblaze stream URL',
+        source: 'backblaze-signing-unavailable',
+      }), {
+        status: 503,
+        headers: { ...corsHeaders, 'Cache-Control': 'no-store' },
+      });
     }
 
     if (!isBackblazeUrl) {
@@ -666,6 +705,11 @@ Deno.serve(async (req) => {
         }
       );
     }
+
+    return new Response(
+      JSON.stringify({ error: 'Unsupported video URL format' }),
+      { status: 400, headers: corsHeaders }
+    );
 
   } catch (error) {
     console.error('Get video URL function error:', {
