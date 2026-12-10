@@ -43,6 +43,7 @@ interface VideoPlayerProps {
   availableQualities?: string[];
   availableSubtitles?: { code: string; label: string }[];
   onBack?: () => void;
+  onPlaybackError?: () => void;
 }
 
 export const VideoPlayer = ({
@@ -62,6 +63,7 @@ export const VideoPlayer = ({
   contentType,
   contentId,
   onBack,
+  onPlaybackError,
 }: VideoPlayerProps) => {
   const [isPaused, setIsPaused] = useState(!autoPlay);
   const [playerError, setPlayerError] = useState("");
@@ -369,6 +371,7 @@ export const VideoPlayer = ({
               }
             }
             setPlayerError("This video could not be loaded.");
+            onPlaybackError?.();
           }}
         >
           <MediaProvider>

@@ -97,6 +97,16 @@ async function verifyStreamToken(token: string | null, secret: string): Promise<
   }
 }
 
+function buildStreamUrl(req: Request, contentId: string, contentType: VideoContentType, token: string) {
+  const streamUrl = new URL(req.url);
+  streamUrl.search = '';
+  streamUrl.searchParams.set('stream', 'true');
+  streamUrl.searchParams.set('token', token);
+  streamUrl.searchParams.set('contentId', contentId);
+  streamUrl.searchParams.set('contentType', contentType);
+  return streamUrl.toString();
+}
+
 function getB2Credentials() {
   return {
     keyId:
@@ -619,6 +629,14 @@ Deno.serve(async (req) => {
             downloadAuthorization,
           );
           const expiresAt = new Date(now + lifetime * 1000).toISOString();
+          const streamToken = directDelivery
+            ? await signStreamToken({
+                userId: user.id,
+                contentId,
+                contentType,
+                exp: Math.floor((now + lifetime * 1000) / 1000),
+              }, supabaseKey)
+            : null;
 
           if (isStreamingRequest) {
             return new Response(null, {
@@ -636,6 +654,9 @@ Deno.serve(async (req) => {
             JSON.stringify({
               success: true,
               signedUrl,
+              streamUrl: streamToken
+                ? buildStreamUrl(req, contentId, contentType, streamToken)
+                : undefined,
               expiresAt,
               message: 'Authorized Backblaze stream URL generated successfully',
               source: 'backblaze-signed',
@@ -731,11 +752,34 @@ Deno.serve(async (req) => {
       }
 
       const expiresAt = new Date(Date.now() + (expiresIn * 1000)).toISOString();
+      const streamToken = directDelivery
+        ? await signStreamToken({
+            userId: user.id,
+            contentId,
+            contentType,
+            exp: Math.floor((Date.now() + expiresIn * 1000) / 1000),
+          }, supabaseKey)
+        : null;
+
+      if (isStreamingRequest) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            ...corsHeaders,
+            Location: signedUrlData.signedUrl,
+            'Cache-Control': 'private, no-store',
+            'X-Signed-Url-Expires': expiresAt,
+          },
+        });
+      }
 
       return new Response(
         JSON.stringify({
           success: true,
           signedUrl: signedUrlData.signedUrl,
+          streamUrl: streamToken
+            ? buildStreamUrl(req, contentId, contentType, streamToken)
+            : undefined,
           expiresAt,
           message: 'Video URL generated successfully (Supabase)',
           source: 'supabase'

@@ -10,24 +10,6 @@ import { resolveWatchPath } from "@/lib/watchPaths";
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
-const isUsableNativeStreamUrl = (url: string) => {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    if (parsed.pathname.includes('/functions/v1/get-video-url')) return false;
-    if (parsed.pathname.includes('/proxy/') || parsed.pathname.includes('/stream/')) return false;
-
-    const isBackblaze =
-      parsed.hostname.includes('backblazeb2.com') ||
-      parsed.hostname.includes('b2cdn.com');
-    if (isBackblaze && !parsed.searchParams.has('Authorization')) return false;
-
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const getCachedStreamUrl = (contentId: string, scope = "web") => {
   try {
     const raw = window.sessionStorage.getItem(
@@ -38,8 +20,7 @@ const getCachedStreamUrl = (contentId: string, scope = "web") => {
     if (
       cached.url &&
       cached.expiresAt &&
-      cached.expiresAt > Date.now() &&
-      (!scope.startsWith("native-direct:") || isUsableNativeStreamUrl(cached.url))
+      cached.expiresAt > Date.now()
     ) {
       return cached.url;
     }
@@ -83,6 +64,7 @@ const Watch = () => {
   const { isNative, isIOS, isAndroid } = usePlatform();
   const streamScope = isNative ? `native-direct:${user?.id ?? ""}` : "web";
   const prefetchRequestRef = useRef<number | null>(null);
+  const nativePlaybackRetryRef = useRef(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -120,6 +102,7 @@ const Watch = () => {
     setErrorTitle("Access Denied");
     setContent(null);
     setVideoUrl(null);
+    nativePlaybackRetryRef.current = false;
 
     if (!user) {
       navigate("/auth");
@@ -140,7 +123,7 @@ const Watch = () => {
   }, [user, contentType, contentId, navigate]);
 
   const resolveVideoUrlSafely = async (
-    request: Promise<{ data?: any; error?: { message?: string } | null }>,
+    request: Promise<{ data?: unknown; error?: { message?: string } | null }>,
     fallbackUrl: string | null,
     requestLabel: string,
   ): Promise<{ url: string } | null> => {
@@ -179,35 +162,21 @@ const Watch = () => {
           : typeof rawData?.signedUrl === "string"
             ? rawData.signedUrl
             : null;
+      const streamUrl =
+        typeof raw?.streamUrl === "string"
+          ? raw.streamUrl
+          : typeof rawData?.streamUrl === "string"
+            ? rawData.streamUrl
+            : null;
       const expiresAt =
         typeof raw?.expiresAt === "string"
           ? raw.expiresAt
           : typeof rawData?.expiresAt === "string"
             ? rawData.expiresAt
             : undefined;
-      const source =
-        typeof raw?.source === "string"
-          ? raw.source
-          : typeof rawData?.source === "string"
-            ? rawData.source
-            : null;
-
-      if (isNative) {
-        if (
-          !signedUrl ||
-          source === "backblaze-direct-fallback" ||
-          !isUsableNativeStreamUrl(signedUrl)
-        ) {
-          console.error("[Watch] Native direct stream URL rejected", { source });
-          return null;
-        }
-        if (contentId) {
-          cacheStreamUrl(contentId, signedUrl, expiresAt, streamScope);
-        }
-        return { url: signedUrl };
-      }
-
-      const resolvedUrl = signedUrl || fallbackUrl;
+      const resolvedUrl = isNative
+        ? streamUrl || signedUrl || fallbackUrl
+        : signedUrl || fallbackUrl;
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
@@ -235,7 +204,7 @@ const Watch = () => {
       const isSeasonWatch = contentType === "season";
       const isEpisodeAfterSeasonRedirect =
         contentType === "episode" && !!fromSeasonId;
-      const maxRetries = 1;
+      const maxRetries = isNative ? 4 : 1;
       const baseDelay = 500;
 
       const {
@@ -524,7 +493,7 @@ const Watch = () => {
             body: { movieId: contentId, delivery: isNative ? "direct" : "proxy" },
             headers: { Authorization: `Bearer ${accessToken}` },
           }),
-          isNative ? null : fallbackUrl,
+          fallbackUrl,
           "movie stream lookup",
         );
 
@@ -656,6 +625,20 @@ const Watch = () => {
     void checkAccessAndLoad(newRequestId);
   };
 
+  const retryNativePlayback = () => {
+    if (!isNative || nativePlaybackRetryRef.current) return;
+    nativePlaybackRetryRef.current = true;
+
+    const newRequestId = requestIdRef.current + 1;
+    requestIdRef.current = newRequestId;
+    setLoading(true);
+    setError(null);
+    setErrorTitle("Access Denied");
+    setRetryAttempt(null);
+    setVideoUrl(null);
+    void checkAccessAndLoad(newRequestId);
+  };
+
   const isLoading = loading || retryAttempt !== null;
   const typedContent = content as null | {
     title?: string;
@@ -733,6 +716,7 @@ const Watch = () => {
           autoPlay
           immersive={isNative}
           className="h-full w-full"
+          onPlaybackError={isNative ? retryNativePlayback : undefined}
         />
       </div>
       {!isNative && <div className="p-4"><h1 className="text-2xl font-bold">{contentTitle}</h1></div>}
