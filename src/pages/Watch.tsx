@@ -235,7 +235,7 @@ const Watch = () => {
       const isSeasonWatch = contentType === "season";
       const isEpisodeAfterSeasonRedirect =
         contentType === "episode" && !!fromSeasonId;
-      const maxRetries = isSeasonWatch || isEpisodeAfterSeasonRedirect ? 20 : 8;
+      const maxRetries = 1;
       const baseDelay = 500;
 
       const {

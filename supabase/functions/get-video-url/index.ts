@@ -30,6 +30,12 @@ interface B2BucketListResponse {
   }>;
 }
 
+interface B2FileInfoResponse {
+  fileId: string;
+  fileName: string;
+  bucketId: string;
+}
+
 type VideoContentType = 'movie' | 'episode';
 
 interface VideoContent {
@@ -193,6 +199,26 @@ async function getB2DownloadAuthorization(
 
   const data = await response.json() as B2SignedUrlResponse;
   return data.authorizationToken;
+}
+
+async function getB2FileInfo(
+  authData: B2AuthResponse,
+  fileId: string,
+): Promise<B2FileInfoResponse> {
+  const response = await fetch(`${authData.apiUrl}/b2api/v2/b2_get_file_info`, {
+    method: 'POST',
+    headers: {
+      'Authorization': authData.authorizationToken,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fileId }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Backblaze file lookup failed: ${response.status}`);
+  }
+
+  return await response.json() as B2FileInfoResponse;
 }
 
 async function resolveB2BucketId(
@@ -528,7 +554,16 @@ Deno.serve(async (req) => {
         bucketName: b2BucketName,
         bucketId: configuredB2BucketId,
       } = getB2Credentials();
-      const filePath = b2BucketName ? b2FilePath(videoUrl, b2BucketName) : null;
+      let filePath = b2BucketName ? b2FilePath(videoUrl, b2BucketName) : null;
+      let fileId: string | null = null;
+      try {
+        const parsedVideoUrl = new URL(videoUrl);
+        if (parsedVideoUrl.pathname.includes('b2_download_file_by_id')) {
+          fileId = parsedVideoUrl.searchParams.get('fileId');
+        }
+      } catch {
+        fileId = null;
+      }
       const now = Date.now();
       const streamTokenLifetime = streamTokenExpiresAt
         ? Math.floor((streamTokenExpiresAt - now) / 1000)
@@ -549,29 +584,38 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
       }
 
-      if (filePath && b2KeyId && b2AppKey && b2BucketName) {
+      if ((filePath || fileId) && b2KeyId && b2AppKey && b2BucketName) {
         try {
           const authData = await getCachedB2Authorization(b2KeyId, b2AppKey);
-          const resolvedB2BucketId = await resolveB2BucketId(
-            authData,
-            b2BucketName,
-            configuredB2BucketId,
-          );
+          let resolvedFilePath = filePath;
+          let resolvedB2BucketId: string | null = configuredB2BucketId;
 
-          if (!resolvedB2BucketId) {
-            throw new Error(`Could not resolve bucket ID for ${b2BucketName}`);
+          if (fileId) {
+            const fileInfo = await getB2FileInfo(authData, fileId);
+            resolvedFilePath = fileInfo.fileName;
+            resolvedB2BucketId = fileInfo.bucketId;
+          } else {
+            resolvedB2BucketId = await resolveB2BucketId(
+              authData,
+              b2BucketName,
+              configuredB2BucketId,
+            );
+          }
+
+          if (!resolvedFilePath || !resolvedB2BucketId) {
+            throw new Error('Could not resolve Backblaze file or bucket');
           }
 
           const downloadAuthorization = await getB2DownloadAuthorization(
             authData,
             resolvedB2BucketId,
-            filePath,
+            resolvedFilePath,
             lifetime,
           );
           const signedUrl = buildB2DownloadUrl(
             authData.downloadUrl,
             b2BucketName,
-            filePath,
+            resolvedFilePath,
             downloadAuthorization,
           );
           const expiresAt = new Date(now + lifetime * 1000).toISOString();
