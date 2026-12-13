@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useWallet } from '@/hooks/useWallet';
-import { Wallet as WalletIcon, Plus, RefreshCw } from 'lucide-react';
+import { Wallet as WalletIcon, RefreshCw } from 'lucide-react';
 import Header from '@/components/Header';
 import FundWalletModal from '@/components/wallet/FundWalletModal';
 import TransactionHistory from '@/components/wallet/TransactionHistory';
@@ -63,20 +63,22 @@ export default function Wallet() {
             </div>
           </CardHeader>
 
-          <CardContent className="pt-0">
-            {isIOS ? (
-              <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
-                Wallet top-up is unavailable on iOS in the app. Use the web version to fund your wallet.
-              </div>
-            ) : (
-              <Button
-                onClick={() => setIsFundModalOpen(true)}
-                className="h-12 w-full rounded-2xl bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg shadow-primary/20 sm:w-auto"
-              >
-                {isAndroid ? 'Get info' : 'Fund wallet'}
-              </Button>
-            )}
-          </CardContent>
+          {!isAndroid && (
+            <CardContent className="pt-0">
+              {isIOS ? (
+                <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+                  Wallet top-up is unavailable on iOS in the app. Use the web version to fund your wallet.
+                </div>
+              ) : (
+                <Button
+                  onClick={() => setIsFundModalOpen(true)}
+                  className="h-12 w-full rounded-2xl bg-gradient-to-r from-primary to-accent text-primary-foreground shadow-lg shadow-primary/20 sm:w-auto"
+                >
+                  Fund wallet
+                </Button>
+              )}
+            </CardContent>
+          )}
         </Card>
 
         <div className="mt-8">
@@ -84,7 +86,7 @@ export default function Wallet() {
         </div>
       </main>
 
-      {!isIOS && (
+      {!isIOS && !isAndroid && (
         <FundWalletModal
           isOpen={isFundModalOpen}
           onClose={() => setIsFundModalOpen(false)}
