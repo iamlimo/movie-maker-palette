@@ -46,10 +46,11 @@ export const OptimizedRentalButton = ({
   }, [entitlement?.expiresAt]);
 
   const hasActiveAccess = entitlement.state === 'ACTIVE' && !isExpiredHardStop;
-  const showNativeWebsiteInfo =
-    !hasActiveAccess &&
-    ((contentType === 'season' && (isIOS || isAndroid)) || (contentType === 'movie' && isAndroid));
-  const contentLabel = contentType === 'movie' ? 'movie' : 'season';
+  const showNativeSeasonInfo =
+    contentType === 'season' &&
+    isNative &&
+    (isIOS || isAndroid) &&
+    !hasActiveAccess;
 
   const openWebsite = async () => {
     try {
@@ -139,6 +140,21 @@ export const OptimizedRentalButton = ({
   }
 
   if (!user) {
+    if (isIOS && isNative) {
+      const iosLabel =
+        contentType === 'episode' ? 'episode' : contentType === 'season' ? 'season' : 'movie';
+      return (
+        <div className="space-y-2">
+          <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
+            Get info
+          </Button>
+          <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
+            Visit our website in browser to unlock this {iosLabel} and watch on the App
+          </p>
+        </div>
+      );
+    }
+
     return (
       <Button onClick={() => navigate('/auth')} variant="default" className="w-full">
         <Lock className="h-4 w-4 mr-2" />
@@ -147,22 +163,21 @@ export const OptimizedRentalButton = ({
     );
   }
 
-  if (isIOS && entitlement.state !== 'ACTIVE') {
+  if (isIOS && isNative && entitlement.state !== 'ACTIVE' && contentType !== 'season') {
     const iosLabel =
       contentType === 'season' ? 'Season' : contentType === 'episode' ? 'Episode' : 'Movie';
     return (
       <div className="space-y-2">
         <Button
-          disabled
-          variant="secondary"
-          className="w-full min-h-[44px] whitespace-normal text-center leading-tight opacity-100 disabled:opacity-70"
+          onClick={openWebsite}
+          variant="default"
+          className="w-full min-h-[44px]"
         >
-          <Lock className="h-4 w-4 mr-2 shrink-0" />
-          Rent {iosLabel} — Unavailable in App
+          Get info
         </Button>
 
-        <p style={{ color: 'white' }} className="text-[11px] sm:text-xs text-muted-foreground text-center leading-snug">
-          Renting isn’t available in the iOS app. Visit our website in Safari to unlock this {iosLabel.toLowerCase()}.
+        <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
+          Visit our website in browser to unlock this {iosLabel.toLowerCase()} and watch on the App
         </p>
       </div>
     );
