@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Browser } from '@capacitor/browser';
 import { Button } from '@/components/ui/button';
 import { Play, Lock, AlertCircle, RotateCcw, RotateCcw as RetryIcon, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -30,12 +31,39 @@ export const OptimizedRentalButton = ({
   const { user } = useAuth();
   const navigate = useNavigate();
   const { getEntitlement, refresh } = useEntitlements();
-  const { isIOS, isAndroid } = usePlatform();
+  const { isIOS, isAndroid, isNative } = usePlatform();
   const [showCheckout, setShowCheckout] = useState(false);
   const { toast } = useToast();
   const [isVerifying, setIsVerifying] = useState(false);
 
   const entitlement = getEntitlement(contentId, contentType);
+
+  const isExpiredHardStop = useMemo(() => {
+    if (!entitlement?.expiresAt) return false;
+    const expiresMs = new Date(entitlement.expiresAt).getTime();
+    if (Number.isNaN(expiresMs)) return false;
+    return expiresMs <= Date.now();
+  }, [entitlement?.expiresAt]);
+
+  const hasActiveAccess = entitlement.state === 'ACTIVE' && !isExpiredHardStop;
+  const showNativeSeasonInfo = contentType === 'season' && (isIOS || isAndroid) && !hasActiveAccess;
+
+  const openWebsite = async () => {
+    try {
+      if (isNative) {
+        await Browser.open({ url: 'https://signaturetv.co', windowName: '_system' });
+      } else {
+        window.open('https://signaturetv.co', '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      console.error('[OptimizedRentalButton] could not open Signature TV website', err);
+      toast({
+        title: "Couldn't open the website",
+        description: 'Please visit signaturetv.co in your browser to unlock this season.',
+        variant: 'destructive',
+      });
+    }
+  };
 
   const handleRetryVerification = async () => {
     if (isVerifying) return;
@@ -94,12 +122,18 @@ export const OptimizedRentalButton = ({
     return `/watch/${contentType}/${contentId}`;
   }, [contentId, contentType]);
 
-  const isExpiredHardStop = useMemo(() => {
-    if (!entitlement?.expiresAt) return false;
-    const expiresMs = new Date(entitlement.expiresAt).getTime();
-    if (Number.isNaN(expiresMs)) return false;
-    return expiresMs <= Date.now();
-  }, [entitlement?.expiresAt]);
+  if (showNativeSeasonInfo) {
+    return (
+      <div className="space-y-2">
+        <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
+          Get info
+        </Button>
+        <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
+          Visit our website in browser to unlock this season and watch on the App
+        </p>
+      </div>
+    );
+  }
 
   if (!user) {
     return (
