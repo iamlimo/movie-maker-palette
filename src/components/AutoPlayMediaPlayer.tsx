@@ -9,6 +9,7 @@ interface AutoPlayMediaPlayerProps {
   title: string;
   contentId: string;
   contentType: 'movie' | 'tv_show';
+  autoPlayOnMount?: boolean;
 }
 
 const AutoPlayMediaPlayer = ({
@@ -16,16 +17,16 @@ const AutoPlayMediaPlayer = ({
   posterUrl,
   title,
   contentId,
-  contentType
+  contentType,
+  autoPlayOnMount = true,
 }: AutoPlayMediaPlayerProps) => {
   const [isPlaying, setIsPlaying] = useState(false);
 
   useEffect(() => {
-    // Auto-start trailer when component mounts if available
-    if (trailerUrl) {
+    if (trailerUrl && autoPlayOnMount) {
       setIsPlaying(true);
     }
-  }, [trailerUrl]);
+  }, [autoPlayOnMount, trailerUrl]);
 
   if (!trailerUrl) {
     return null;

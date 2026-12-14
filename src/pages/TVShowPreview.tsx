@@ -25,6 +25,7 @@ import {
   Globe,
   Play,
   Lock,
+  Loader2,
 } from "lucide-react";
 import Header from "@/components/Header";
 import ContentHero from "@/components/ContentHero";
@@ -39,6 +40,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { formatNaira } from "@/lib/priceUtils";
 import { usePlatform } from "@/hooks/usePlatform";
 import { useSeasonUpgradeQuote } from "@/hooks/useSeasonUpgradeQuote";
+import { resolveWatchPath } from "@/lib/watchPaths";
 
 interface TVShow {
   id: string;
@@ -95,7 +97,7 @@ const TVShowPreview = () => {
   const preloadedData = location.state?.preloadedData;
 
   const { user } = useAuth();
-  const { isIOS } = usePlatform();
+  const { isNative, isIOS } = usePlatform();
   const isMobile = useIsMobile();
 
   const {
@@ -119,6 +121,7 @@ const TVShowPreview = () => {
 
   const [activeTab, setActiveTab] = useState("overview");
   const [isSticky, setIsSticky] = useState(false);
+  const [isResolvingSeason, setIsResolvingSeason] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
 
   const isFavorite = tvShow
@@ -219,6 +222,31 @@ const TVShowPreview = () => {
       title: "✅ Rental Successful!",
       description: "You can now watch the content you rented.",
     });
+  };
+
+  const handleNativeSeasonWatch = async () => {
+    if (!currentSeason || isResolvingSeason) return;
+
+    setIsResolvingSeason(true);
+    try {
+      const watchPath = await resolveWatchPath(
+        "season",
+        currentSeason.id,
+        user?.id,
+      );
+      navigate(watchPath, {
+        state: { fromSeasonId: currentSeason.id },
+      });
+    } catch (error) {
+      console.error("[TVShowPreview] Failed to open season:", error);
+      toast({
+        title: "Unable to start season",
+        description: "Please try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setIsResolvingSeason(false);
+    }
   };
 
   const fetchTVShowData = async (slugOrId: string) => {
@@ -396,6 +424,7 @@ const TVShowPreview = () => {
         title={tvShow.title}
         contentId={tvShow.id}
         contentType="tv_show"
+        autoPlayOnMount={!isNative}
       />
 
       <div
@@ -540,17 +569,33 @@ const TVShowPreview = () => {
                       {currentEpisodes.length} episodes • {currentSeason.rental_expiry_duration}h access
                     </p>
 
-                    <OptimizedRentalButton
-                      contentId={currentSeason.id}
-                      contentType="season"
-                      price={
-                        upgradeQuote?.qualifies === true
-                          ? upgradeQuote.upgradePrice
-                          : currentSeason.price
-                      }
-                      title={`${tvShow.title} - Season ${selectedSeason}`}
-                      onRentalSuccess={handleRentalSuccess}
-                    />
+                    {isNative && seasonAccess[currentSeason.id] ? (
+                      <Button
+                        onClick={handleNativeSeasonWatch}
+                        disabled={isResolvingSeason}
+                        variant="default"
+                        className="w-full bg-green-600 hover:bg-green-700"
+                      >
+                        {isResolvingSeason ? (
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        ) : (
+                          <Play className="h-4 w-4 mr-2" />
+                        )}
+                        {isResolvingSeason ? "Opening..." : "Watch Now"}
+                      </Button>
+                    ) : (
+                      <OptimizedRentalButton
+                        contentId={currentSeason.id}
+                        contentType="season"
+                        price={
+                          upgradeQuote?.qualifies === true
+                            ? upgradeQuote.upgradePrice
+                            : currentSeason.price
+                        }
+                        title={`${tvShow.title} - Season ${selectedSeason}`}
+                        onRentalSuccess={handleRentalSuccess}
+                      />
+                    )}
                   </div>
                   <div className="p-4 rounded-lg border">
                     <p className="text-sm font-semibold mb-1">Individual Episodes</p>
@@ -616,17 +661,33 @@ const TVShowPreview = () => {
                   {currentEpisodes.length} episodes • {currentSeason.rental_expiry_duration}h access
                 </p>
 
-                <OptimizedRentalButton
-                  contentId={currentSeason.id}
-                  contentType="season"
-                  price={
-                    upgradeQuote?.qualifies === true
-                      ? upgradeQuote.upgradePrice
-                      : currentSeason.price
-                  }
-                  title={`${tvShow.title} - Season ${selectedSeason}`}
-                  onRentalSuccess={handleRentalSuccess}
-                />
+                {isNative && seasonAccess[currentSeason.id] ? (
+                  <Button
+                    onClick={handleNativeSeasonWatch}
+                    disabled={isResolvingSeason}
+                    variant="default"
+                    className="w-full bg-green-600 hover:bg-green-700"
+                  >
+                    {isResolvingSeason ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : (
+                      <Play className="h-4 w-4 mr-2" />
+                    )}
+                    {isResolvingSeason ? "Opening..." : "Watch Now"}
+                  </Button>
+                ) : (
+                  <OptimizedRentalButton
+                    contentId={currentSeason.id}
+                    contentType="season"
+                    price={
+                      upgradeQuote?.qualifies === true
+                        ? upgradeQuote.upgradePrice
+                        : currentSeason.price
+                    }
+                    title={`${tvShow.title} - Season ${selectedSeason}`}
+                    onRentalSuccess={handleRentalSuccess}
+                  />
+                )}
               </div>
               <div className="p-3 rounded-lg border">
                 <p className="text-sm font-semibold mb-1">Individual Episodes</p>
