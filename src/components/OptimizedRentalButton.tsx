@@ -46,6 +46,12 @@ export const OptimizedRentalButton = ({
   }, [entitlement?.expiresAt]);
 
   const hasActiveAccess = entitlement.state === 'ACTIVE' && !isExpiredHardStop;
+  const contentLabel =
+    contentType === 'season'
+      ? 'season'
+      : contentType === 'episode'
+        ? 'episode'
+        : 'movie';
   const showNativeSeasonInfo =
     contentType === 'season' &&
     isNative &&
@@ -126,7 +132,7 @@ export const OptimizedRentalButton = ({
     return `/watch/${contentType}/${contentId}`;
   }, [contentId, contentType]);
 
-  if (showNativeWebsiteInfo) {
+  if (showNativeSeasonInfo) {
     return (
       <div className="space-y-2">
         <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
