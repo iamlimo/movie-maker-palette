@@ -46,7 +46,10 @@ export const OptimizedRentalButton = ({
   }, [entitlement?.expiresAt]);
 
   const hasActiveAccess = entitlement.state === 'ACTIVE' && !isExpiredHardStop;
-  const showNativeSeasonInfo = contentType === 'season' && (isIOS || isAndroid) && !hasActiveAccess;
+  const showNativeWebsiteInfo =
+    !hasActiveAccess &&
+    ((contentType === 'season' && (isIOS || isAndroid)) || (contentType === 'movie' && isAndroid));
+  const contentLabel = contentType === 'movie' ? 'movie' : 'season';
 
   const openWebsite = async () => {
     try {
@@ -59,7 +62,7 @@ export const OptimizedRentalButton = ({
       console.error('[OptimizedRentalButton] could not open Signature TV website', err);
       toast({
         title: "Couldn't open the website",
-        description: 'Please visit signaturetv.co in your browser to unlock this season.',
+        description: `Please visit signaturetv.co in your browser to unlock this ${contentLabel}.`,
         variant: 'destructive',
       });
     }
@@ -122,14 +125,14 @@ export const OptimizedRentalButton = ({
     return `/watch/${contentType}/${contentId}`;
   }, [contentId, contentType]);
 
-  if (showNativeSeasonInfo) {
+  if (showNativeWebsiteInfo) {
     return (
       <div className="space-y-2">
         <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
           Get info
         </Button>
         <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
-          Visit our website in browser to unlock this season and watch on the App
+          Visit our website in browser to unlock this {contentLabel} and watch on the App
         </p>
       </div>
     );
