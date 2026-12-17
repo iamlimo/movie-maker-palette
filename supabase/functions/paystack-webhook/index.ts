@@ -10,6 +10,7 @@ const corsHeaders = {
 import { normalizeContentType, type RentalContentType } from "../_shared/rental.ts";
 import { fetchPaystackTransaction, syncPaymentRecord } from "../_shared/paystack-sync.ts";
 import { sendRentalUnlockedPush } from "../_shared/push.ts";
+import { getExpectedRentalAmount } from "../_shared/rental-pricing.ts";
 
 interface RentalIntentRow {
   id: string;
@@ -20,6 +21,7 @@ interface RentalIntentRow {
   rental_type: RentalContentType;
   status: string;
   price: number | null;
+  amount_due?: number | null;
   currency: string | null;
   payment_method: string | null;
   provider_reference: string | null;
@@ -390,20 +392,22 @@ Deno.serve(async (req) => {
         });
       }
 
-      // 1) ALWAYS sync the canonical `payments` row first so the admin dashboard
-      //    reflects every Paystack event (rental + wallet_topup). This also
-      //    credits the wallet on successful top-ups.
+      // Resolve rentals before syncing: an underpaid rental must never be
+      // recorded as a completed payment or become eligible for access recovery.
+      const rentalIntent = await loadRentalIntentByReference(supabase, paymentReference);
+      const expectedAmount = rentalIntent ? getExpectedRentalAmount(rentalIntent) : 0;
+      const amountMismatch = Boolean(rentalIntent && paidAmount < expectedAmount);
+
       await syncPaymentRecord(supabase, {
         reference: paymentReference,
-        success: true,
+        success: !amountMismatch,
         paidAmount,
         channel: paymentChannel,
         paystackStatus: paymentStatus,
+        failureReason: amountMismatch ? "Paystack amount is below the rental amount due" : null,
         rawEvent: event.data ?? {},
       });
 
-      // 2) Then handle rental access (only relevant for rental purchases).
-      const rentalIntent = await loadRentalIntentByReference(supabase, paymentReference);
       if (!rentalIntent) {
         // Not a rental — likely a wallet top-up already handled by syncPaymentRecord.
         console.log("[webhook] no rental intent for reference (wallet/other):", paymentReference);
@@ -412,11 +416,10 @@ Deno.serve(async (req) => {
         });
       }
 
-      const expectedAmount = Math.round(Number(rentalIntent.price || 0));
-      if (paidAmount < expectedAmount) {
+      if (amountMismatch) {
         console.log(`[Webhook Amount Check] Reference: ${paymentReference}`);
         console.log(`  - Paystack paid amount: ${paidAmount}`);
-        console.log(`  - Rental intent price: ${rentalIntent.price}`);
+        console.log(`  - Rental amount due: ${expectedAmount}`);
         console.log(`  - Expected amount: ${expectedAmount}`);
         console.log(
           `  - Amount check result: ${paidAmount >= expectedAmount ? "PASS ✅" : "FAIL ❌"}`,

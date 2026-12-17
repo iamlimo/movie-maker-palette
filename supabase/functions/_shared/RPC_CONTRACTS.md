@@ -8,7 +8,8 @@
 - `p_user_id` (uuid): User requesting rental
 - `p_content_id` (uuid): Movie/season/episode ID
 - `p_content_type` (text): `'movie' | 'season' | 'episode'`
-- `p_final_price` (bigint): Amount in kobo (NGN)
+- `p_final_price` (bigint): VAT-exclusive discounted rental subtotal in kobo
+- `p_vat_amount` (bigint): Server-calculated VAT in kobo; wallet debit is subtotal plus VAT
 - `p_expires_at` (timestamp): Expiry time for access
 - `p_metadata` (jsonb): Additional metadata (caller may include payment origin, referral, etc.)
 - `p_referral_code` (text, nullable): Discount/referral code (optional)
@@ -30,7 +31,9 @@ Referral validation is owned by the caller (`process-rental`) before this RPC is
    - If any step fails, the entire transaction rolls back.
    - No wallet deduction should persist without successful intent/access creation.
 2. **Wallet Deduction**:
-   - Wallet balance is reduced by `p_final_price` for successful calls.
+   - `rental_intents.price` stores the VAT-exclusive discounted rental subtotal.
+   - `rental_intents.vat_amount` and `rental_intents.amount_due` store VAT and the gross charge.
+   - Wallet balance is reduced by `p_final_price + p_vat_amount` for successful calls.
 3. **Intent Status for wallet payments**:
    - `rental_intents.status` should be `'paid'` (immediate success).
    - `paid_at` should be set.

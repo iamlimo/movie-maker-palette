@@ -3,6 +3,7 @@ import { corsHeaders, jsonResponse, handleOptions, errorResponse } from "../_sha
 import { authenticateUser } from "../_shared/auth.ts";
 import { normalizeContentType as normalizeContentTypeShared } from "../_shared/rental.ts";
 import { sendRentalUnlockedPush } from "../_shared/push.ts";
+import { getExpectedRentalAmount } from "../_shared/rental-pricing.ts";
 
 
 
@@ -42,6 +43,7 @@ interface RentalIntentRow {
   rental_type: RentalContentType;
   status: string;
   price: number | null;
+  amount_due?: number | null;
   currency: string | null;
   payment_method: string | null;
   provider_reference: string | null;
@@ -605,8 +607,7 @@ serve(async (req: Request) => {
 
     const shouldVerifyWithPaystack =
       (rentalIntent?.payment_method === "paystack" || payment?.provider === "paystack") &&
-      referenceToVerify &&
-      intentStatus !== "completed";
+      referenceToVerify;
 
     let paystackResult: Record<string, unknown> | null = null;
     if (shouldVerifyWithPaystack) {
@@ -650,6 +651,8 @@ serve(async (req: Request) => {
     const paystackStatus = String((paystackResult?.status as string | undefined) || "").toLowerCase();
     const paystackSuccessful = ["success", "successful", "completed", "paid"].includes(paystackStatus);
     const paystackFailed = ["failed", "abandoned", "cancelled", "canceled", "reversed"].includes(paystackStatus);
+    let paystackRentalAmountVerified = false;
+    let paystackRentalAmountMismatch = false;
 
     // Log cancelled/failed payments for debugging
     if (paystackFailed) {
@@ -729,9 +732,10 @@ serve(async (req: Request) => {
 
     if (paystackSuccessful && refreshedRentalIntent) {
       const paidAmount = Number(paystackResult?.amount || 0);
-      const expectedAmount = Math.round(Number(refreshedRentalIntent.price || payment?.amount || 0));
+      const expectedAmount = getExpectedRentalAmount(refreshedRentalIntent, payment?.amount);
 
       if (paidAmount >= expectedAmount) {
+        paystackRentalAmountVerified = true;
         const now = new Date().toISOString();
         const reference = referenceToVerify || String(paystackResult?.reference || "");
 
@@ -809,13 +813,55 @@ serve(async (req: Request) => {
           });
         }
       } else {
+        paystackRentalAmountMismatch = true;
         console.warn(
           `Payment verified but amount is lower than expected: paid=${paidAmount}, expected=${expectedAmount}, reference=${referenceToVerify}`,
         );
+        const now = new Date().toISOString();
+        await supabase
+          .from("rental_intents")
+          .update({
+            status: "failed",
+            failed_at: refreshedRentalIntent.failed_at || now,
+            metadata: {
+              ...(refreshedRentalIntent.metadata || {}),
+              error: "amount_mismatch",
+              received_amount: paidAmount,
+              expected_amount: expectedAmount,
+              fallback_verified_by: "verify-payment",
+            },
+          })
+          .eq("id", refreshedRentalIntent.id);
+        refreshedRentalIntent = { ...refreshedRentalIntent, status: "failed", failed_at: refreshedRentalIntent.failed_at || now };
+        intentStatus = "failed";
+
+        if (payment) {
+          await supabase
+            .from("payments")
+            .update({
+              enhanced_status: "failed",
+              status: "failed",
+              error_message: "Paystack amount is below the rental amount due",
+              metadata: {
+                ...(payment.metadata || {}),
+                paystack_status: paystackStatus,
+                paystack_paid_amount: paidAmount,
+                expected_amount_due: expectedAmount,
+                error: "amount_mismatch",
+              },
+            })
+            .eq("id", payment.id);
+        }
       }
     }
 
-    if ((intentStatus === "completed" || paymentStatus === "completed") && refreshedRentalIntent) {
+    const isPaystackRental =
+      refreshedRentalIntent?.payment_method === "paystack" || payment?.provider === "paystack";
+    if (
+      (intentStatus === "completed" || paymentStatus === "completed") &&
+      refreshedRentalIntent &&
+      (!isPaystackRental || paystackRentalAmountVerified)
+    ) {
       const repairedAccess = await grantAccessIfNeeded(supabase, refreshedRentalIntent, payment);
 
       if (repairedAccess) {
@@ -848,7 +894,11 @@ serve(async (req: Request) => {
       }
     }
 
-    if (paymentStatus === "completed" && payment) {
+    if (
+      paymentStatus === "completed" &&
+      payment &&
+      (!isPaystackRental || paystackRentalAmountVerified)
+    ) {
       return jsonResponse({
         success: true,
         payment: {
@@ -864,7 +914,7 @@ serve(async (req: Request) => {
       });
     }
 
-    const status: PaymentStatus = paystackFailed
+    const status: PaymentStatus = paystackRentalAmountMismatch || paystackFailed
       ? "failed"
       : paystackSuccessful
         ? "completed"

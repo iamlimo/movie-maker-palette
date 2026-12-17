@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.56.0";
 import { fetchPaystackTransaction, syncPaymentRecord } from "../_shared/paystack-sync.ts";
+import { getExpectedRentalAmount } from "../_shared/rental-pricing.ts";
 
 const corsBase = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -112,7 +113,7 @@ Deno.serve(async (req) => {
     // Sync button can still repair/close stuck Paystack rentals.
     const { data: intentCandidates, error: intentCandErr } = await supabase
       .from("rental_intents")
-      .select("id, user_id, status, price, provider_reference, paystack_reference, metadata, updated_at")
+      .select("id, user_id, status, price, vat_amount, amount_due, provider_reference, paystack_reference, metadata, updated_at")
       .eq("payment_method", "paystack")
       .neq("status", "paid")
       .order("updated_at", { ascending: false })
@@ -273,16 +274,22 @@ Deno.serve(async (req) => {
         const paystackStatus = transaction?.data?.status || (paystackSuccess ? "success" : "failed");
         const paidAmount = Number(transaction?.data?.amount || 0);
         const channel = transaction?.data?.channel || "unknown";
+        const rentalIntent = (await loadRentalIntentByReference(reference)) || candidate.seedIntent;
+        const successfulTransaction = paystackSuccess && paystackStatus === "success";
+        const expectedAmount = rentalIntent ? getExpectedRentalAmount(rentalIntent, payment?.amount) : 0;
+        const amountMismatch = Boolean(successfulTransaction && rentalIntent && paidAmount < expectedAmount);
 
         // Canonical payments update + wallet credit (topups) via shared logic
         await syncPaymentRecord(supabase, {
           reference,
-          success: paystackSuccess && paystackStatus === "success",
+          success: successfulTransaction && !amountMismatch,
           paidAmount,
           channel,
           paystackStatus,
           failureReason:
-            paystackSuccess ? null : (transaction?.data?.failure_reason || transaction?.data?.failure_message || "Charge failed"),
+            amountMismatch
+              ? "Paystack amount is below the rental amount due"
+              : paystackSuccess ? null : (transaction?.data?.failure_reason || transaction?.data?.failure_message || "Charge failed"),
           rawEvent: transaction?.data ?? {},
         });
 
@@ -305,10 +312,8 @@ Deno.serve(async (req) => {
         }
 
         // If this is a rental payment, ensure rental intent/access are activated like webhook.
-        const rentalIntent = (await loadRentalIntentByReference(reference)) || candidate.seedIntent;
-        if (rentalIntent && paystackStatus === "success") {
-          const expectedAmount = Math.round(Number(rentalIntent.price || 0));
-          if (paidAmount < expectedAmount) {
+        if (rentalIntent && successfulTransaction) {
+          if (amountMismatch) {
             await supabase
               .from("rental_intents")
               .update({

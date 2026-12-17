@@ -2,6 +2,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.56.0";
 import { normalizeContentType, getDefaultRentalDurationHours, type RentalContentType } from "../_shared/rental.ts";
+import { calculateRentalAmount } from "../_shared/rental-pricing.ts";
 
 const PAYSTACK_SECRET_KEY = Deno.env.get("PAYSTACK_SECRET_KEY") || "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
@@ -360,6 +361,8 @@ async function createWalletRental(
     contentType: RentalContentType;
     price: number;
     finalPrice: number;
+    vatAmount: number;
+    amountDue: number;
     expiresAt: string;
     referralCode?: string;
     discountApplied: number;
@@ -367,13 +370,14 @@ async function createWalletRental(
   },
 ) {
   // Atomic: lock wallet, deduct, insert rental_intent + rental_access in a single RPC.
-  console.log(`[createWalletRental] 🔄 Invoking RPC process_wallet_rental_payment for user ${input.userId}, content ${input.contentId}, price ${input.finalPrice}`);
+  console.log(`[createWalletRental] 🔄 Invoking RPC process_wallet_rental_payment for user ${input.userId}, content ${input.contentId}, amount due ${input.amountDue}`);
   
   const { data: rpcData, error: rpcError } = await supabase.rpc("process_wallet_rental_payment", {
     p_user_id: input.userId,
     p_content_id: input.contentId,
     p_content_type: input.contentType,
     p_final_price: input.finalPrice,
+    p_vat_amount: input.vatAmount,
     p_expires_at: input.expiresAt,
     p_metadata: input.metadata,
     p_referral_code: input.referralCode ?? null,
@@ -413,13 +417,17 @@ async function createWalletRental(
     .maybeSingle();
 
   const walletRow = (wallet as WalletRow | null) ?? null;
-  const balanceBefore = updatedBalance + input.finalPrice;
+  const balanceBefore = updatedBalance + input.amountDue;
 
   const paymentMetadata = {
     ...input.metadata,
     payment_method: "wallet",
     payment_channel: "wallet",
-    amount_paid: input.finalPrice,
+    subtotal_amount: input.finalPrice,
+    vat_rate: 0.075,
+    vat_amount: input.vatAmount,
+    amount_due: input.amountDue,
+    amount_paid: input.amountDue,
     rental_intent_id: row.rental_intent_id,
     rental_access_id: row.rental_access_id,
   };
@@ -428,7 +436,7 @@ async function createWalletRental(
     .from("payments")
     .insert({
       user_id: input.userId,
-      amount: input.finalPrice,
+      amount: input.amountDue,
       currency: "NGN",
       purpose: "rental",
       provider: "wallet",
@@ -445,12 +453,12 @@ async function createWalletRental(
 
   if (paymentError) throw paymentError;
 
-  if (input.finalPrice > 0 && walletRow?.wallet_id) {
+  if (input.amountDue > 0 && walletRow?.wallet_id) {
     const { error: walletTransactionError } = await supabase
       .from("wallet_transactions")
       .insert({
         wallet_id: walletRow.wallet_id,
-        amount: input.finalPrice,
+        amount: input.amountDue,
         balance_before: balanceBefore,
         balance_after: updatedBalance,
         transaction_type: "debit",
@@ -503,6 +511,8 @@ async function createPaystackRental(
     contentType: RentalContentType;
     price: number;
     finalPrice: number;
+    vatAmount: number;
+    amountDue: number;
     expiresAt: string;
     referralCode?: string;
     discountApplied: number;
@@ -554,6 +564,8 @@ async function createPaystackRental(
       ...fields,
       rental_type: input.contentType,
       price: Math.round(input.finalPrice),
+      vat_amount: input.vatAmount,
+      amount_due: input.amountDue,
       currency: "NGN",
       payment_method: "paystack",
       status: "pending",
@@ -583,7 +595,7 @@ async function createPaystackRental(
       .from("payments")
       .insert({
       user_id: input.userId,
-      amount: Math.round(input.finalPrice),
+      amount: Math.round(input.amountDue),
       currency: "NGN",
       purpose: "rental",
       provider: "paystack",
@@ -622,7 +634,7 @@ async function createPaystackRental(
       ),
       email: profile.email,
       // Paystack expects kobo. Internal prices are already stored/passed in kobo.
-      amount: Math.round(input.finalPrice),
+      amount: Math.round(input.amountDue),
       reference: intentId,
       metadata: {
         payment_id: payment.id,
@@ -633,6 +645,10 @@ async function createPaystackRental(
         purpose: "rental",
         referral_code: input.referralCode || null,
         discount_amount: input.discountApplied,
+        subtotal_amount: input.finalPrice,
+        vat_rate: 0.075,
+        vat_amount: input.vatAmount,
+        amount_due: input.amountDue,
       },
     }),
   });
@@ -735,6 +751,7 @@ serve(async (req: Request) => {
       userId: requestedUserId,
       contentId,
       contentType,
+      price: requestedAmount,
       paymentMethod,
       referralCode,
       platform,
@@ -811,6 +828,15 @@ serve(async (req: Request) => {
       console.log(`[${requestId}] ✅ Referral code valid. Discount: ${discountApplied}, Final price: ${finalPrice}`);
     }
 
+    const rentalAmounts = calculateRentalAmount(finalPrice);
+    if (!Number.isSafeInteger(requestedAmount) || requestedAmount !== rentalAmounts.amountDue) {
+      return createResponse(
+        { error: "Rental total changed. Refresh checkout and try again." },
+        409,
+        origin,
+      );
+    }
+
     console.log(`[${requestId}] ⏰ Getting rental expiry hours...`);
     const expiryHours = await getRentalExpiryHours(supabase, contentId, normalizedType);
     console.log(`[${requestId}] ⏰ Expiry hours: ${expiryHours}`);
@@ -823,6 +849,10 @@ serve(async (req: Request) => {
       content_type: normalizedType,
       original_price: price,
       payment_method: paymentMethod,
+      subtotal_amount: rentalAmounts.subtotal,
+      vat_rate: rentalAmounts.vatRate,
+      vat_amount: rentalAmounts.vatAmount,
+      amount_due: rentalAmounts.amountDue,
       ...(upgradeApplied > 0
         ? {
             season_upgrade_applied: upgradeApplied,
@@ -847,6 +877,8 @@ serve(async (req: Request) => {
           season_id: contentId,
           rental_type: "season",
           price: 0,
+          vat_amount: 0,
+          amount_due: 0,
           currency: "NGN",
           payment_method: "wallet",
           status: "paid",
@@ -895,6 +927,8 @@ serve(async (req: Request) => {
           contentType: normalizedType,
           price,
           finalPrice,
+          vatAmount: rentalAmounts.vatAmount,
+          amountDue: rentalAmounts.amountDue,
           expiresAt,
           referralCode: referralCode || undefined,
           discountApplied,
@@ -929,6 +963,8 @@ serve(async (req: Request) => {
           contentType: normalizedType,
           price,
           finalPrice,
+          vatAmount: rentalAmounts.vatAmount,
+          amountDue: rentalAmounts.amountDue,
           expiresAt,
           referralCode: referralCode || undefined,
           discountApplied,

@@ -1585,10 +1585,12 @@ export type Database = {
           id: string
           metadata: NonNullable<Json>
           movie_id: string | null
+          amount_due: number
           paid_at: string | null
           payment_method: string
           paystack_reference: string | null
           price: number
+          vat_amount: number
           provider_reference: string | null
           referral_code: string | null
           rental_type: string
@@ -1608,10 +1610,12 @@ export type Database = {
           id?: string
           metadata?: NonNullable<Json>
           movie_id?: string | null
+          amount_due?: number
           paid_at?: string | null
           payment_method: string
           paystack_reference?: string | null
           price: number
+          vat_amount?: number
           provider_reference?: string | null
           referral_code?: string | null
           rental_type: string
@@ -1630,10 +1634,12 @@ export type Database = {
           id?: string
           metadata?: NonNullable<Json>
           movie_id?: string | null
+          amount_due?: number
           paid_at?: string | null
           payment_method?: string
           paystack_reference?: string | null
           price?: number
+          vat_amount?: number
           provider_reference?: string | null
           referral_code?: string | null
           rental_type?: string
