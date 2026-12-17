@@ -136,7 +136,7 @@ export const OptimizedRentalButton = ({
     return (
       <div className="space-y-2">
         <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
-          Get info
+          {isAndroid ? 'Get started' : 'Get info'}
         </Button>
         <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
           Visit our website in browser to unlock this {contentLabel} and watch on the App
@@ -164,7 +164,7 @@ export const OptimizedRentalButton = ({
     return (
       <Button onClick={() => navigate('/auth')} variant="default" className="w-full">
         <Lock className="h-4 w-4 mr-2" />
-        {isAndroid ? 'Get info' : 'Sign In to Rent'}
+        {isAndroid ? 'Get started' : 'Sign In to Rent'}
       </Button>
     );
   }
@@ -295,7 +295,7 @@ export const OptimizedRentalButton = ({
           <Lock className="h-4 w-4 mr-2" />
         )}
         {isAndroid
-          ? 'Get info'
+          ? 'Get started'
           : isReRent
             ? `Rent Again - ${formatNaira(price)}`
             : isRetry

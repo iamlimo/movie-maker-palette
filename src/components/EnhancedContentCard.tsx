@@ -127,7 +127,7 @@ const EnhancedContentCard = ({
 
     if (price === 0) return "Free";
 
-    if (isAndroid) return "Get info";
+    if (isAndroid) return "Get started";
 
     return `${formatNaira(price)} • ${contentType === "movie" ? "Rent" : "Season"}`;
   };
@@ -205,7 +205,7 @@ const EnhancedContentCard = ({
                   }}
                 >
                   <Play className="h-3 w-3 mr-1.5" />
-                  {isFree ? "Watch" : isAndroid ? "Get info" : "Rent"}
+                  {isFree ? "Watch" : isAndroid ? "Get started" : "Rent"}
                 </Button>
                 <Button
                   variant="secondary"
@@ -336,7 +336,7 @@ const EnhancedContentCard = ({
                   ? "View Details"
                   : isAndroid
                     ? price > 0
-                      ? "Get info"
+                      ? "Get started"
                       : "Watch Now"
                     : price > 0
                       ? "Rent Now"
