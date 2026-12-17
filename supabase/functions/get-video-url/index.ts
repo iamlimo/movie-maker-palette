@@ -416,15 +416,61 @@ Deno.serve(async (req) => {
     const isSuperAdmin = roleData?.role === 'super_admin';
 
     if (!isSuperAdmin) {
-      const { data: purchase, error: purchaseError } = contentType === 'movie'
-        ? await supabase
-        .from('purchases')
-        .select('id')
-        .eq('user_id', user.id)
-        .eq('content_id', contentId)
-        .eq('content_type', 'movie')
-        .maybeSingle()
-        : { data: null, error: null };
+      let purchase = null;
+      let purchaseError = null;
+
+      if (contentType === 'movie') {
+        const result = await supabase
+          .from('purchases')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('content_id', contentId)
+          .eq('content_type', 'movie')
+          .maybeSingle();
+        purchase = result.data;
+        purchaseError = result.error;
+      } else {
+        const episodePurchase = await supabase
+          .from('purchases')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('content_id', contentId)
+          .eq('content_type', 'episode')
+          .maybeSingle();
+        purchase = episodePurchase.data;
+        purchaseError = episodePurchase.error;
+
+        if (!purchase && content.season_id) {
+          const seasonPurchase = await supabase
+            .from('purchases')
+            .select('id')
+            .eq('user_id', user.id)
+            .eq('content_id', content.season_id)
+            .eq('content_type', 'season')
+            .maybeSingle();
+          purchase = seasonPurchase.data;
+          purchaseError = seasonPurchase.error;
+
+          if (!purchase) {
+            const { data: season } = await supabase
+              .from('seasons')
+              .select('tv_show_id')
+              .eq('id', content.season_id)
+              .maybeSingle();
+            if (season?.tv_show_id) {
+              const showPurchase = await supabase
+                .from('purchases')
+                .select('id')
+                .eq('user_id', user.id)
+                .eq('content_id', season.tv_show_id)
+                .in('content_type', ['tv', 'tv_show'])
+                .maybeSingle();
+              purchase = showPurchase.data;
+              purchaseError = showPurchase.error;
+            }
+          }
+        }
+      }
 
       if (purchaseError && purchaseError.code !== 'PGRST116') {
         console.error('Purchase check error:', purchaseError);
@@ -483,17 +529,17 @@ Deno.serve(async (req) => {
         console.error('Rental access check error:', rentalAccessError);
       }
 
-      // Fallback: check legacy rentals table for backward compatibility
+      // Match rental-access' legacy compatibility for both movies and episodes.
       let legacyRental = null;
-      if (!rentalAccess && contentType === 'movie') {
+      if (!rentalAccess) {
         const { data: rental, error: rentalError } = await supabase
           .from('rentals')
           .select('id, expires_at, user_id, content_id, content_type, status')
           .eq('user_id', user.id)
           .eq('content_id', contentId)
-          .eq('content_type', 'movie')
-          .eq('status', 'completed')
-          .gte('expires_at', new Date().toISOString())
+          .eq('content_type', contentType)
+          .in('status', ['completed', 'active', 'paid'])
+          .gte('expires_at', now)
           .maybeSingle();
 
         if (rentalError && rentalError.code !== 'PGRST116') {
@@ -524,7 +570,7 @@ Deno.serve(async (req) => {
 
         // Build a more informative error message
         const errorDetails = {
-          error: 'Access denied. Purchase or rent this movie to watch.',
+          error: 'Access denied. Purchase or rent this content to watch.',
           debug: {
             contentId,
             contentType,
@@ -738,7 +784,16 @@ Deno.serve(async (req) => {
 
     if (!isBackblazeUrl) {
       // Legacy Supabase storage support
-      const expiresIn = expiryHours * 3600;
+      const requestedLifetime = directDelivery
+        ? nativeStreamLifetime(entitlementExpiresAt)
+        : Math.max(1, Math.floor(expiryHours * 3600));
+      const entitlementLifetime = entitlementExpiresAt === null
+        ? requestedLifetime
+        : Math.floor((entitlementExpiresAt - Date.now()) / 1000);
+      const expiresIn = Math.min(requestedLifetime, entitlementLifetime);
+      if (expiresIn < 1) {
+        return new Response(JSON.stringify({ error: 'Rental access expired' }), { status: 403, headers: corsHeaders });
+      }
       const { data: signedUrlData, error: signedUrlError } = await supabase.storage
         .from('videos')
         .createSignedUrl(videoUrl, expiresIn);
@@ -787,7 +842,7 @@ Deno.serve(async (req) => {
         {
           headers: {
             ...corsHeaders,
-            'Cache-Control': `public, max-age=${expiresIn}`,
+            'Cache-Control': 'private, no-store',
             'X-Signed-Url-Expires': expiresAt
           }
         }

@@ -61,10 +61,8 @@ const Watch = () => {
   const location = useLocation();
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { isNative, isIOS, isAndroid } = usePlatform();
+  const { isNative } = usePlatform();
   const streamScope = isNative ? `native-direct:${user?.id ?? ""}` : "web";
-  const prefetchRequestRef = useRef<number | null>(null);
-  const nativePlaybackRetryRef = useRef(false);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +74,7 @@ const Watch = () => {
   // Prevent in-flight async calls from older route params overwriting newer UI state
   const requestIdRef = useRef(0);
   const isMountedRef = useRef(true);
+  const nativePlaybackRetryRef = useRef(false);
 
   useEffect(() => {
     return () => {
@@ -174,8 +173,11 @@ const Watch = () => {
           : typeof rawData?.expiresAt === "string"
             ? rawData.expiresAt
             : undefined;
+      // Native WebViews should fetch the signed object URL directly. Routing
+      // every media byte-range request through the Edge Function redirect is
+      // fragile on WKWebView and Android WebView.
       const resolvedUrl = isNative
-        ? streamUrl || signedUrl || fallbackUrl
+        ? signedUrl || streamUrl
         : signedUrl || fallbackUrl;
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
@@ -616,6 +618,15 @@ const Watch = () => {
   };
 
   const manualRetry = () => {
+    if (contentId) {
+      try {
+        window.sessionStorage.removeItem(
+          `${STREAM_URL_CACHE_PREFIX}${streamScope}:${contentId}`,
+        );
+      } catch {
+        // Cache cleanup is best-effort; the resolver can still fetch a fresh URL.
+      }
+    }
     const newRequestId = requestIdRef.current + 1;
     requestIdRef.current = newRequestId;
     setLoading(true);
@@ -625,18 +636,15 @@ const Watch = () => {
     void checkAccessAndLoad(newRequestId);
   };
 
-  const retryNativePlayback = () => {
+  const retryNativePlaybackOnce = () => {
     if (!isNative || nativePlaybackRetryRef.current) return;
     nativePlaybackRetryRef.current = true;
+    manualRetry();
+  };
 
-    const newRequestId = requestIdRef.current + 1;
-    requestIdRef.current = newRequestId;
-    setLoading(true);
-    setError(null);
-    setErrorTitle("Access Denied");
-    setRetryAttempt(null);
-    setVideoUrl(null);
-    void checkAccessAndLoad(newRequestId);
+  const retryPlayerManually = () => {
+    nativePlaybackRetryRef.current = false;
+    manualRetry();
   };
 
   const isLoading = loading || retryAttempt !== null;
@@ -716,7 +724,8 @@ const Watch = () => {
           autoPlay
           immersive={isNative}
           className="h-full w-full"
-          onPlaybackError={isNative ? retryNativePlayback : undefined}
+          onPlaybackError={isNative ? retryNativePlaybackOnce : undefined}
+          onRetry={retryPlayerManually}
         />
       </div>
       {!isNative && <div className="p-4"><h1 className="text-2xl font-bold">{contentTitle}</h1></div>}

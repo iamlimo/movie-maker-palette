@@ -44,6 +44,7 @@ interface VideoPlayerProps {
   availableSubtitles?: { code: string; label: string }[];
   onBack?: () => void;
   onPlaybackError?: () => void;
+  onRetry?: () => void;
 }
 
 export const VideoPlayer = ({
@@ -64,6 +65,7 @@ export const VideoPlayer = ({
   contentId,
   onBack,
   onPlaybackError,
+  onRetry,
 }: VideoPlayerProps) => {
   const [isPaused, setIsPaused] = useState(!autoPlay);
   const [playerError, setPlayerError] = useState("");
@@ -338,7 +340,7 @@ export const VideoPlayer = ({
             </h3>
             <p className="mt-2 text-sm text-slate-300">{playerError}</p>
             <Button
-              onClick={() => window.location.reload()}
+              onClick={onRetry ?? (() => window.location.reload())}
               className="mt-6 bg-[#FD8208] text-black hover:bg-[#ff9b4a]"
             >
               Refresh
@@ -360,7 +362,23 @@ export const VideoPlayer = ({
           autoPlay={autoPlay}
           onPlay={() => setIsPaused(false)}
           onPause={() => setIsPaused(true)}
-          onError={() => {
+          onError={(event) => {
+            const safeSource = (() => {
+              if (!src) return "unavailable";
+              try {
+                const parsedSource = new URL(src);
+                return `${parsedSource.origin}${parsedSource.pathname}`;
+              } catch {
+                return "unavailable";
+              }
+            })();
+            console.error("[VideoPlayer] Playback error", {
+              platform: Capacitor.isNativePlatform() ? Capacitor.getPlatform() : "web",
+              source: safeSource,
+              code: event?.code,
+              message: event?.message,
+              nativeError: event?.error?.message,
+            });
             if (Capacitor.isNativePlatform() && contentId) {
               try {
                 Object.keys(window.sessionStorage)
