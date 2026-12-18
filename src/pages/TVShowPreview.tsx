@@ -1,4 +1,4 @@
-import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useSearchParams } from "react-router-dom";
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -94,6 +94,8 @@ const TVShowPreview = () => {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const requestedSeason = Number(searchParams.get("season"));
   const preloadedData = location.state?.preloadedData;
 
   const { user } = useAuth();
@@ -114,7 +116,9 @@ const TVShowPreview = () => {
   const [loading, setLoading] = useState(!preloadedData);
   const [error, setError] = useState<string | null>(null);
 
-  const [selectedSeason, setSelectedSeason] = useState<number>(1);
+  const [selectedSeason, setSelectedSeason] = useState<number>(
+    Number.isInteger(requestedSeason) && requestedSeason > 0 ? requestedSeason : 1,
+  );
 
   const [seasonAccess, setSeasonAccess] = useState<{ [seasonId: string]: boolean }>({});
   const [episodeAccess, setEpisodeAccess] = useState<{ [episodeId: string]: boolean }>({});
@@ -168,6 +172,12 @@ const TVShowPreview = () => {
     fetchTVShowData(slug);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
+
+  useEffect(() => {
+    if (Number.isInteger(requestedSeason) && requestedSeason > 0) {
+      setSelectedSeason(requestedSeason);
+    }
+  }, [requestedSeason]);
 
   useEffect(() => {
     // recompute when entitlements update (re-render comes from hook subscription)

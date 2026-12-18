@@ -45,12 +45,22 @@ const Search = () => {
   }, [query, searchParams, setSearchParams]);
 
   const visibleResults = searchResults.filter(
-    (result) => filter === 'all' || result.content_type === filter,
+    (result) =>
+      filter === 'all' ||
+      (filter === 'movie'
+        ? result.content_type === 'movie'
+        : result.content_type !== 'movie'),
   );
 
   const openResult = (result: (typeof searchResults)[number]) => {
     const identifier = result.slug || result.id;
-    navigate(result.content_type === 'movie' ? `/movie/${identifier}` : `/tvshow/${identifier}`);
+    if (result.content_type === 'movie') {
+      navigate(`/movie/${identifier}`);
+      return;
+    }
+
+    const seasonQuery = result.season_number ? `?season=${result.season_number}` : '';
+    navigate(`/tvshow/${identifier}${seasonQuery}`);
   };
 
   return (
@@ -65,13 +75,13 @@ const Search = () => {
             Find your next watch
           </h1>
           <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-            Search movies and TV shows in the Signature TV catalog.
+            Search movies, TV shows, seasons, and episodes in the Signature TV catalog.
           </p>
         </section>
 
         <div className="sticky top-[calc(env(safe-area-inset-top,0px)+3.5rem)] z-20 -mx-4 border-y border-border bg-background/95 px-4 py-3 backdrop-blur-md sm:static sm:mx-0 sm:rounded-2xl sm:border sm:p-4">
           <label htmlFor="catalog-search" className="sr-only">
-            Search movies and TV shows
+            Search movies, TV shows, seasons, and episodes
           </label>
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
@@ -126,7 +136,7 @@ const Search = () => {
               </div>
               <h2 className="text-lg font-semibold">Search the catalog</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Enter at least 2 characters to find movies and TV shows.
+                Enter at least 2 characters to find movies, shows, seasons, and episodes.
               </p>
             </div>
           ) : isSearching ? (
@@ -150,7 +160,6 @@ const Search = () => {
             <>
               <p className="mb-3 text-sm text-muted-foreground">
                 {visibleResults.length} {visibleResults.length === 1 ? 'result' : 'results'}
-                {visibleResults.length === 20 ? ' (showing the first 20)' : ''}
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {visibleResults.map((result) => (
@@ -178,7 +187,13 @@ const Search = () => {
                       </h2>
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <Badge variant={result.content_type === 'movie' ? 'default' : 'secondary'}>
-                          {result.content_type === 'movie' ? 'Movie' : 'TV Show'}
+                          {result.content_type === 'movie'
+                            ? 'Movie'
+                            : result.content_type === 'tv_show'
+                              ? 'TV Show'
+                              : result.content_type === 'season'
+                                ? `Season ${result.season_number}`
+                                : `Episode S${result.season_number}E${result.episode_number}`}
                         </Badge>
                         {result.genre && (
                           <span className="truncate text-xs text-muted-foreground">{result.genre}</span>
