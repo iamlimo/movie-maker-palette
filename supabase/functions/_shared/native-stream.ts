@@ -11,15 +11,6 @@ export function b2FilePath(videoUrl: string, bucketName: string): string | null 
   return null;
 }
 
-export function buildB2ByIdDownloadUrl(
-  originalUrl: string,
-  authorizationToken: string,
-): string {
-  const url = new URL(originalUrl);
-  url.searchParams.set('Authorization', authorizationToken);
-  return url.toString();
-}
-
 export function buildB2DirectDownloadUrl(
   originalUrl: string,
   authorizationToken: string,
@@ -43,6 +34,15 @@ export function buildB2DownloadUrl(
     `/file/${encodeURIComponent(bucketName)}/${encodedPath}`,
     downloadUrl,
   );
+  url.searchParams.set('Authorization', authorizationToken);
+  return url.toString();
+}
+
+export function buildB2ByIdDownloadUrl(
+  originalUrl: string,
+  authorizationToken: string,
+): string {
+  const url = new URL(originalUrl);
   url.searchParams.set('Authorization', authorizationToken);
   return url.toString();
 }
