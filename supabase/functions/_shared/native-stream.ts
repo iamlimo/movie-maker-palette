@@ -37,12 +37,3 @@ export function buildB2DownloadUrl(
   url.searchParams.set('Authorization', authorizationToken);
   return url.toString();
 }
-
-export function buildB2ByIdDownloadUrl(
-  originalUrl: string,
-  authorizationToken: string,
-): string {
-  const url = new URL(originalUrl);
-  url.searchParams.set('Authorization', authorizationToken);
-  return url.toString();
-}

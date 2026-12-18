@@ -59,7 +59,24 @@ After adding environment variables, you **must redeploy** the Edge Function:
 2. Click **Deploy** (even if code hasn't changed)
 3. This makes the new environment variables available to the function
 
-## Step 3: Test the Configuration
+## Step 3: Configure browser download CORS
+
+Private B2 files are streamed from the browser using a short-lived, by-name download URL. The bucket must allow browser downloads from the app origins. In the bucket's CORS settings, add a rule equivalent to:
+
+```json
+{
+   "corsRuleName": "signatureTvPlayback",
+   "allowedOrigins": ["https://signaturetv.co", "https://www.signaturetv.co"],
+   "allowedOperations": ["b2_download_file_by_name"],
+   "allowedHeaders": ["range"],
+   "exposeHeaders": ["accept-ranges", "content-length", "content-range", "etag", "last-modified"],
+   "maxAgeSeconds": 3600
+}
+```
+
+Include your development origin (for example, `http://localhost:8080`) in `allowedOrigins` if testing locally. Do not use the account authorization token in browser requests; playback URLs use a restricted download token.
+
+## Step 4: Test the Configuration
 
 ### 3.1 Check Function Logs
 After deployment, test by trying to watch a video. Check the function logs:
@@ -76,6 +93,10 @@ After deployment, test by trying to watch a video. Check the function logs:
 ### Issue: "Backblaze authorization failed"
 - Check your Application Key ID and Key are correct
 - Verify the key has `readFiles` and `shareFiles` access to the configured bucket. Missing `shareFiles` causes `get-video-url` to return HTTP 503 when it tries to issue a private download token.
+
+### Issue: Browser reports CORS errors for `b2_download_file_by_id`
+- Redeploy the updated `get-video-url` function. It resolves file IDs on the server and returns a browser-compatible by-name URL.
+- Verify the bucket CORS rule allows `b2_download_file_by_name` for the deployed site origin and permits the `range` request header.
 
 ### Issue: "Invalid video file path format"
 - Your Backblaze URLs might have a different format

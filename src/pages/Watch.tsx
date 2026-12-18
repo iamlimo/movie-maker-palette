@@ -7,8 +7,18 @@ import { usePlatform } from "@/hooks/usePlatform";
 import { Loader2 } from "lucide-react";
 import { resolveWatchPath } from "@/lib/watchPaths";
 
-const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
+const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v3:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
+
+const isUnsupportedB2ByIdUrl = (value: string) => {
+  try {
+    const url = new URL(value);
+    return url.hostname.endsWith(".backblazeb2.com") &&
+      /\/b2api\/v\d+\/b2_download_file_by_id$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+};
 
 type StreamResolution = { url: string } | { error: string };
 
@@ -97,6 +107,7 @@ const getCachedStreamUrl = (contentId: string, scope = "web") => {
     const cached = JSON.parse(raw) as { url?: string; expiresAt?: number };
     if (
       cached.url &&
+      !isUnsupportedB2ByIdUrl(cached.url) &&
       cached.expiresAt &&
       cached.expiresAt > Date.now()
     ) {
@@ -247,6 +258,14 @@ const Watch = () => {
       // every media byte-range request through the Edge Function redirect is
       // fragile on WKWebView and Android WebView.
       const resolvedUrl = signedUrl || streamUrl;
+      if (resolvedUrl && isUnsupportedB2ByIdUrl(resolvedUrl)) {
+        console.error(
+          "[Watch] get-video-url returned a private Backblaze by-ID URL, which cannot be played in a browser.",
+        );
+        return {
+          error: "The video service returned an unsupported Backblaze by-ID URL. Redeploy get-video-url and retry.",
+        };
+      }
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }

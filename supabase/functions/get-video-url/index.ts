@@ -1,7 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
 import {
   b2FilePath,
-  buildB2ByIdDownloadUrl,
   buildB2DirectDownloadUrl,
   buildB2DownloadUrl,
   nativeStreamLifetime,
@@ -687,8 +686,16 @@ Deno.serve(async (req) => {
             resolvedFilePath,
             lifetime,
           );
+          // Private download authorizations from b2_get_download_authorization
+          // are for by-name downloads. The by-id API endpoint does not support
+          // browser CORS for private buckets, so resolve the ID and serve by name.
           const signedUrl = fileId
-            ? buildB2ByIdDownloadUrl(videoUrl, downloadAuthorization)
+            ? buildB2DownloadUrl(
+                authData.downloadUrl,
+                b2BucketName,
+                resolvedFilePath,
+                downloadAuthorization,
+              )
             : new URL(videoUrl).pathname.includes('/file/')
               ? buildB2DirectDownloadUrl(videoUrl, downloadAuthorization)
               : buildB2DownloadUrl(
