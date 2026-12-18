@@ -2,6 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.56.0'
 import {
   b2FilePath,
   buildB2ByIdDownloadUrl,
+  buildB2DirectDownloadUrl,
   buildB2DownloadUrl,
   nativeStreamLifetime,
 } from '../_shared/native-stream.ts';
@@ -675,12 +676,14 @@ Deno.serve(async (req) => {
           );
           const signedUrl = fileId
             ? buildB2ByIdDownloadUrl(videoUrl, downloadAuthorization)
-            : buildB2DownloadUrl(
-                authData.downloadUrl,
-                b2BucketName,
-                resolvedFilePath,
-                downloadAuthorization,
-              );
+            : new URL(videoUrl).pathname.includes('/file/')
+              ? buildB2DirectDownloadUrl(videoUrl, downloadAuthorization)
+              : buildB2DownloadUrl(
+                  authData.downloadUrl,
+                  b2BucketName,
+                  resolvedFilePath,
+                  downloadAuthorization,
+                );
           const expiresAt = new Date(now + lifetime * 1000).toISOString();
           const streamToken = directDelivery
             ? await signStreamToken({

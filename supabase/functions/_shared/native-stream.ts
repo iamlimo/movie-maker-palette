@@ -20,6 +20,15 @@ export function buildB2ByIdDownloadUrl(
   return url.toString();
 }
 
+export function buildB2DirectDownloadUrl(
+  originalUrl: string,
+  authorizationToken: string,
+): string {
+  const url = new URL(originalUrl);
+  url.searchParams.set('Authorization', authorizationToken);
+  return url.toString();
+}
+
 export function buildB2DownloadUrl(
   downloadUrl: string,
   bucketName: string,
