@@ -65,7 +65,7 @@ export function parseDeepLink(url: string): string | null {
         "": "/",
         home: "/",
         movies: "/movies",
-        search: "/movies",
+        search: "/search",
         rentals: "/watchlist",
         profile: "/profile",
         wallet: "/wallet",
@@ -81,7 +81,7 @@ export function parseDeepLink(url: string): string | null {
       // Handle search with query
       if (path === "search" && urlObj.searchParams.has("q")) {
         const queryValue = urlObj.searchParams.get("q");
-        return `/movies?search=${encodeURIComponent(queryValue || "")}`;
+        return `/search?q=${encodeURIComponent(queryValue || "")}`;
       }
 
       if (path === "payment/callback") {

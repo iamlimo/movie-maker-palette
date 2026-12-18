@@ -1,4 +1,4 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Search, User, Menu, LogOut, Settings, X, Wallet, Gift } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { useState } from "react";
-import SearchModal from "./SearchModal";
 import { cn } from "@/lib/utils";
 
 const Header = () => {
@@ -31,10 +30,10 @@ const Header = () => {
   } = useWallet();
   const { toast } = useToast();
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const isMobile = useIsMobile();
   const location = useLocation();
+  const navigate = useNavigate();
   const { isIOS, isAndroid, isNative } = usePlatform();
 
   const showBottomNav = isMobile && isBottomNavRoute(location.pathname);
@@ -132,7 +131,7 @@ const Header = () => {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setIsSearchOpen(true)}
+            onClick={() => navigate("/search")}
             className="hidden md:flex text-muted-foreground hover:text-primary h-9 w-9 lg:h-10 lg:w-10"
             aria-label="Search"
           >
@@ -465,8 +464,8 @@ const Header = () => {
               <Button
                 variant="ghost"
                 onClick={() => {
-                  setIsSearchOpen(true);
                   setIsMobileMenuOpen(false);
+                  navigate("/search");
                 }}
                 className="w-full justify-start text-muted-foreground hover:text-primary"
               >
@@ -504,11 +503,6 @@ const Header = () => {
         </div>
       )}
 
-      {/* Search Modal */}
-      <SearchModal
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-      />
     </header>
   );
 };

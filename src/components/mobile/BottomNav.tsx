@@ -2,7 +2,6 @@ import { Home, Search, Film, User, Wallet } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 // import { motion } from "framer-motion";
 // import { Haptics, ImpactStyle } from "@capacitor/haptics";
-import { Capacitor } from "@capacitor/core";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePlatform } from "@/hooks/usePlatform";
@@ -10,7 +9,7 @@ import { isBottomNavRoute } from "@/lib/navigationUtils";
 
 const navItems = [
   { icon: Home, label: "Home", path: "/" },
-  { icon: Search, label: "Search", path: "/movies" },
+  { icon: Search, label: "Search", path: "/search" },
   { icon: Film, label: "Contents", path: "/watchlist" },
   { icon: User, label: "Profile", path: "/profile" },
   { icon: Wallet, label: "Wallet", path: "/wallet" },

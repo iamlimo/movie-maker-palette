@@ -210,7 +210,20 @@ async function getB2DownloadAuthorization(
     }),
   });
   if (!response.ok) {
-    throw new Error(`Backblaze download authorization failed: ${response.status}`);
+    const errorBody = await response.json().catch(() => null) as {
+      code?: unknown;
+      message?: unknown;
+    } | null;
+    const errorCode = typeof errorBody?.code === 'string' ? errorBody.code : '';
+    const errorMessage = typeof errorBody?.message === 'string' ? errorBody.message : '';
+
+    if (response.status === 401) {
+      throw new Error('Backblaze download authorization requires the shareFiles key capability');
+    }
+
+    throw new Error(
+      `Backblaze download authorization failed: ${response.status}${errorCode ? ` (${errorCode})` : ''}${errorMessage ? ` - ${errorMessage}` : ''}`,
+    );
   }
 
   const data = await response.json() as B2SignedUrlResponse;
@@ -727,6 +740,7 @@ Deno.serve(async (req) => {
           );
         } catch (signingError) {
           const detail = signingError instanceof Error ? signingError.message : String(signingError);
+          const missingShareFiles = detail.includes('requires the shareFiles key capability');
           console.error('Backblaze signing failed:', {
             contentId,
             contentType,
@@ -735,8 +749,12 @@ Deno.serve(async (req) => {
           return new Response(JSON.stringify({
             error: 'Unable to authorize this Backblaze stream',
             source: 'backblaze-signing-unavailable',
-            reason: 'backblaze_signing_failed',
-            detail,
+            reason: missingShareFiles
+              ? 'backblaze_share_files_permission_required'
+              : 'backblaze_signing_failed',
+            detail: missingShareFiles
+              ? 'The Backblaze application key must include shareFiles and readFiles capabilities.'
+              : detail,
           }), {
             status: 503,
             headers: { ...corsHeaders, 'Cache-Control': 'no-store' },

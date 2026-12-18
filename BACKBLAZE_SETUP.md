@@ -1,3 +1,4 @@
+
 # Backblaze B2 Configuration Guide
 
 ## Overview
@@ -15,7 +16,7 @@ Your videos are stored in Backblaze B2, but the Supabase Edge Function needs cre
 3. Fill in:
    - **Name**: `movie-maker-palette` (or any descriptive name)
    - **Allow access to Bucket(s)**: Select your bucket (probably `signature-tv-movies`)
-   - **Type of Access**: Read and Write (or Read Only if you prefer)
+   - **Type of Access**: Read Only is sufficient for playback, but the key must include both `readFiles` and `shareFiles` capabilities. `b2_get_download_authorization` requires `shareFiles`; if the preset does not include it, create a custom key with both capabilities.
    - **File name prefix**: Leave empty (allows access to all files)
 4. Click **Create New Key**
 5. **IMPORTANT**: Save the **keyID** and **applicationKey** - you won't see the key again!
@@ -74,7 +75,7 @@ After deployment, test by trying to watch a video. Check the function logs:
 
 ### Issue: "Backblaze authorization failed"
 - Check your Application Key ID and Key are correct
-- Verify the key has read access to the bucket
+- Verify the key has `readFiles` and `shareFiles` access to the configured bucket. Missing `shareFiles` causes `get-video-url` to return HTTP 503 when it tries to issue a private download token.
 
 ### Issue: "Invalid video file path format"
 - Your Backblaze URLs might have a different format

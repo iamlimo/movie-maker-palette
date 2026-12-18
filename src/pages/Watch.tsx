@@ -17,7 +17,11 @@ const getSafeStreamError = async (error: unknown): Promise<string> => {
   if (context instanceof Response) {
     const body = await context.clone().json().catch(() => null) as {
       error?: unknown;
+      reason?: unknown;
     } | null;
+    if (body?.reason === "backblaze_share_files_permission_required") {
+      return "Backblaze key is missing the shareFiles permission. Update the key and redeploy get-video-url.";
+    }
     const allowedMessages = new Set([
       "Invalid authentication token",
       "Content not found",

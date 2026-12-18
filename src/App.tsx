@@ -32,6 +32,7 @@ const MoviePreview = lazy(() => import("./pages/MoviePreview"));
 const TVShowPreview = lazy(() => import("./pages/TVShowPreview"));
 const Movies = lazy(() => import("./pages/Movies"));
 const TVShows = lazy(() => import("./pages/TVShows"));
+const Search = lazy(() => import("./pages/Search"));
 const Genres = lazy(() => import("./pages/Genres"));
 const Watchlist = lazy(() => import("./pages/Watchlist"));
 const Wallet = lazy(() => import("./pages/Wallet"));
@@ -146,6 +147,7 @@ function AppContent() {
             <Route path="/watch/:contentType/:contentId" element={<Watch />} />
             <Route path="/movies" element={<Movies />} />
             <Route path="/tvshows" element={<TVShows />} />
+            <Route path="/search" element={<Search />} />
             <Route path="/genres" element={<Genres />} />
             <Route path="/watchlist" element={<Watchlist />} />
             <Route path="/wallet" element={<Wallet />} />
