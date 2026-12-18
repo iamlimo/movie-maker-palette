@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useLocation, useNavigate } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { VideoPlayer } from "@/components/VideoPlayer";
@@ -58,8 +58,7 @@ const cacheStreamUrl = (
 
 const Watch = () => {
   const { contentType, contentId } = useParams();
-  const location = useLocation();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const { isNative } = usePlatform();
   const streamScope = isNative ? `native-direct:${user?.id ?? ""}` : "web";
@@ -103,6 +102,8 @@ const Watch = () => {
     setVideoUrl(null);
     nativePlaybackRetryRef.current = false;
 
+    if (authLoading) return;
+
     if (!user) {
       navigate("/auth");
       return;
@@ -119,11 +120,10 @@ const Watch = () => {
 
     checkAccessAndLoad(requestId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, contentType, contentId, navigate]);
+  }, [authLoading, user, contentType, contentId, navigate]);
 
   const resolveVideoUrlSafely = async (
     request: Promise<{ data?: unknown; error?: { message?: string } | null }>,
-    fallbackUrl: string | null,
     requestLabel: string,
   ): Promise<{ url: string } | null> => {
     try {
@@ -142,13 +142,6 @@ const Watch = () => {
           error,
           response: raw,
         });
-        const signedUrlFromError =
-          typeof raw?.signedUrl === "string"
-            ? raw.signedUrl
-            : null;
-        if (!isNative && signedUrlFromError) {
-          return { url: signedUrlFromError };
-        }
         return null;
       }
 
@@ -176,9 +169,7 @@ const Watch = () => {
       // Native WebViews should fetch the signed object URL directly. Routing
       // every media byte-range request through the Edge Function redirect is
       // fragile on WKWebView and Android WebView.
-      const resolvedUrl = isNative
-        ? signedUrl || streamUrl
-        : signedUrl || fallbackUrl;
+      const resolvedUrl = signedUrl || streamUrl;
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
@@ -186,8 +177,7 @@ const Watch = () => {
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
       const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
-      if (isNative) return cachedUrl ? { url: cachedUrl } : null;
-      return cachedUrl ? { url: cachedUrl } : fallbackUrl ? { url: fallbackUrl } : null;
+      return cachedUrl ? { url: cachedUrl } : null;
     }
   };
 
@@ -197,15 +187,9 @@ const Watch = () => {
 
       let hasAccess = false;
       let retryCount = 0;
-      const routeState = location.state as { fromSeasonId?: string } | null;
-      const fromSeasonId = routeState?.fromSeasonId;
-
       // Entitlements may be written slightly after checkout/webhook completes.
       // Season rentals are more prone to this race condition, so we give them
       // a longer retry window before showing Access Denied.
-      const isSeasonWatch = contentType === "season";
-      const isEpisodeAfterSeasonRedirect =
-        contentType === "episode" && !!fromSeasonId;
       const maxRetries = isNative ? 4 : 1;
       const baseDelay = 500;
 
@@ -247,121 +231,6 @@ const Watch = () => {
         if (!accessError && hasAccessNow) {
           hasAccess = true;
           break;
-        }
-
-        if (contentType === "episode") {
-          const seasonId =
-            fromSeasonId ||
-            (await (async () => {
-              const { data: episodeData } = await supabase
-                .from("episodes")
-                .select("season_id")
-                .eq("id", contentId)
-                .maybeSingle();
-              return episodeData?.season_id || null;
-            })());
-
-          if (seasonId) {
-            const { data: seasonAccessData, error: seasonAccessError } =
-              await supabase.functions.invoke("rental-access", {
-                body: {
-                  content_id: seasonId,
-                  content_type: "season",
-                },
-                headers: { Authorization: `Bearer ${accessToken}` },
-              });
-
-            const hasSeasonAccess =
-              !seasonAccessError &&
-              !!seasonAccessData &&
-              typeof seasonAccessData === "object" &&
-              (seasonAccessData as Record<string, unknown>)["has_access"] ===
-                true;
-
-            if (hasSeasonAccess) {
-              hasAccess = true;
-              break;
-            }
-          }
-        }
-
-        if (retryCount === 0) {
-          const now = new Date().toISOString();
-
-          if (contentType === "movie") {
-            const [{ data: movieRental }, { data: moviePurchase }] = await Promise.all([
-              supabase
-                .from("rental_access")
-                .select("id, expires_at")
-                .eq("user_id", user.id)
-                .eq("movie_id", contentId)
-                .eq("status", "paid")
-                .is("revoked_at", null)
-                .gt("expires_at", now)
-                .limit(1)
-                .maybeSingle(),
-              supabase
-                .from("purchases")
-                .select("id")
-                .eq("user_id", user.id)
-                .eq("content_id", contentId)
-                .eq("content_type", "movie")
-                .limit(1)
-                .maybeSingle(),
-            ]);
-
-            if (movieRental || moviePurchase) {
-              hasAccess = true;
-              break;
-            }
-          }
-
-          if (contentType === "episode") {
-            const { data: episodeData } = await supabase
-              .from("episodes")
-              .select("season_id")
-              .eq("id", contentId)
-              .maybeSingle();
-
-            const [{ data: episodeRental }, { data: episodePurchase }, { data: seasonRental }] =
-              await Promise.all([
-                supabase
-                  .from("rental_access")
-                  .select("id, expires_at")
-                  .eq("user_id", user.id)
-                  .eq("episode_id", contentId)
-                  .eq("status", "paid")
-                  .is("revoked_at", null)
-                  .gt("expires_at", now)
-                  .limit(1)
-                  .maybeSingle(),
-                supabase
-                  .from("purchases")
-                  .select("id")
-                  .eq("user_id", user.id)
-                  .eq("content_id", contentId)
-                  .eq("content_type", "episode")
-                  .limit(1)
-                  .maybeSingle(),
-                episodeData?.season_id
-                  ? supabase
-                      .from("rental_access")
-                      .select("id, expires_at")
-                      .eq("user_id", user.id)
-                      .eq("season_id", episodeData.season_id)
-                      .eq("status", "paid")
-                      .is("revoked_at", null)
-                      .gt("expires_at", now)
-                      .limit(1)
-                      .maybeSingle()
-                  : Promise.resolve({ data: null, error: null }),
-              ]);
-
-            if (episodeRental || episodePurchase || seasonRental) {
-              hasAccess = true;
-              break;
-            }
-          }
         }
 
         retryCount++;
@@ -461,7 +330,6 @@ const Watch = () => {
         );
         navigate(resolvedPath, {
           replace: true,
-          state: { fromSeasonId: contentId },
         });
         return;
       }
@@ -479,9 +347,6 @@ const Watch = () => {
       // 3. Resolve Media Asset Streams
       let videoUrlData: { url: string } | null = null;
 
-      const typedContentData = contentData as { video_url?: string } | null;
-      const fallbackUrl = typedContentData?.video_url ?? null;
-
       if (contentType === "movie") {
         const cachedUrl = getCachedStreamUrl(contentId, streamScope);
         if (cachedUrl) {
@@ -495,7 +360,6 @@ const Watch = () => {
             body: { movieId: contentId, delivery: isNative ? "direct" : "proxy" },
             headers: { Authorization: `Bearer ${accessToken}` },
           }),
-          fallbackUrl,
           "movie stream lookup",
         );
 
@@ -524,7 +388,6 @@ const Watch = () => {
               },
               headers: { Authorization: `Bearer ${accessToken}` },
             }),
-            fallbackUrl,
             "episode stream lookup",
           );
 
@@ -721,7 +584,7 @@ const Watch = () => {
           title={contentTitle}
           poster={contentPoster}
           subtitleUrl={typedContent.subtitle_url}
-          autoPlay
+          autoPlay={!isNative}
           immersive={isNative}
           className="h-full w-full"
           onPlaybackError={isNative ? retryNativePlaybackOnce : undefined}

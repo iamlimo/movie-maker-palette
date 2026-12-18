@@ -22,7 +22,7 @@ src/
 │   ├── mobile/              # Mobile-specific components
 │   ├── wallet/              # Wallet UI components (FundWalletModal, TransactionHistory, WalletWidget)
 │   ├── ui/                  # Shadcn UI components
-│   ├── VideoPlayer.tsx, NativeVideoPlayer.tsx, OfflineVideoPlayer.tsx
+│   ├── VideoPlayer.tsx, OfflineVideoPlayer.tsx
 │   ├── RentalButton.tsx, OptimizedRentalButton.tsx, OptimizedRentalCheckout.tsx
 │   ├── PaymentSuccessAnimation.tsx
 │   └── [Other display components]
@@ -420,24 +420,16 @@ supabase/
 ### Video Playback System
 
 #### Video Player Components
-1. **VideoPlayer.tsx**: Web-based player (Video.js)
-   - HLS/DASH streaming support
-   - Progressive playback tracking
-   - Subtitle support
-   - Quality switching
+1. **VideoPlayer.tsx**: Vidstack player shared by desktop and Capacitor Watch playback
+    - MediaPlayer, MediaProvider and default layout
+    - Uses server-authorized signed sources for rented playback
 
-2. **NativeVideoPlayer.tsx**: Native mobile player
-   - Capacitor integration
-   - Platform-specific (iOS/Android)
-   - Resume playback from saved position
-   - Full-screen support
-
-3. **OfflineVideoPlayer.tsx**: Offline playback
+2. **OfflineVideoPlayer.tsx**: Offline playback
    - IndexedDB storage
    - Local file playback
    - Background sync support
 
-4. **VideoPlayerControls.tsx**: Custom player controls
+3. **VideoPlayerControls.tsx**: Custom player controls
    - Play/pause, seek, volume
    - Quality selector
    - Subtitle toggle
@@ -712,10 +704,9 @@ Select Payment Method
 4. [supabase/functions/wallet-payment/index.ts](supabase/functions/wallet-payment/index.ts) - Payment processing
 
 ### Video Playback
-1. [src/components/VideoPlayer.tsx](src/components/VideoPlayer.tsx) - Web player
-2. [src/components/NativeVideoPlayer.tsx](src/components/NativeVideoPlayer.tsx) - Mobile player
-3. [src/pages/Watch.tsx](src/pages/Watch.tsx) - Watch page logic
-4. [src/hooks/useVideoProgress.tsx](src/hooks/useVideoProgress.tsx) - Progress tracking
+1. [src/components/VideoPlayer.tsx](src/components/VideoPlayer.tsx) - Shared desktop and Capacitor player
+2. [src/pages/Watch.tsx](src/pages/Watch.tsx) - Playback authorization flow
+3. [src/hooks/useVideoProgress.tsx](src/hooks/useVideoProgress.tsx) - Progress tracking
 
 ### Admin Dashboard
 1. [src/pages/admin/Dashboard.tsx](src/pages/admin/Dashboard.tsx) - Dashboard overview

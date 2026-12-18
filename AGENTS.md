@@ -209,16 +209,10 @@ if (canWatch) {
 
 ### Video Player Components
 
-**[VideoPlayer.tsx](src/components/VideoPlayer.tsx)** (Web)
-- Video.js-based player
-- HLS/DASH streaming support
-- Subtitle support, quality switching
-- Progress tracking
-
-**[NativeVideoPlayer.tsx](src/components/NativeVideoPlayer.tsx)** (Mobile)
-- Capacitor integration
-- Platform-specific (iOS/Android)
-- Full-screen support, resume playback
+**[VideoPlayer.tsx](src/components/VideoPlayer.tsx)** (Desktop and Capacitor iOS/Android)
+- Vidstack `MediaPlayer`, `MediaProvider` and default video layout
+- Rented playback is routed through this shared component on all platforms
+- Watch sources must come from the authorized `get-video-url` Edge Function
 
 ---
 
@@ -252,7 +246,7 @@ if (canWatch) {
 4. **Player**: If access granted, render video player
 5. **Player Init**: Calls `get-video-url/` function to get presigned URL
 6. **Function**: Validates rental_access, returns signed URL with expiry
-7. **Playback**: Video.js or NativeVideoPlayer plays content
+7. **Playback**: shared Vidstack `VideoPlayer` uses a signed URL returned by `get-video-url`
 8. **Tracking**: `useVideoProgress()` saves playback position
 
 ### Checking if User Can Access Content
@@ -360,8 +354,7 @@ const MyComponent = () => {
 src/
 ├── components/          # UI components
 │   ├── OptimizedRentalCheckout.tsx    (Payment UI)
-│   ├── VideoPlayer.tsx                (Web player)
-│   ├── NativeVideoPlayer.tsx          (Mobile player)
+│   ├── VideoPlayer.tsx                (Desktop and Capacitor player)
 │   ├── wallet/                        (Wallet components)
 │   └── admin/                         (Admin-only components)
 ├── hooks/               # Business logic hooks (35+ hooks)

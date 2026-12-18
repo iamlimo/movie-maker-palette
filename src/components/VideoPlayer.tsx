@@ -379,6 +379,12 @@ export const VideoPlayer = ({
               message: event?.message,
               nativeError: event?.error?.message,
             });
+            const playbackErrorMessage = event?.code === 2
+              ? "The video stream could not be reached. Check your connection and retry."
+              : event?.code === 3 || event?.code === 4
+                ? "This video format is not supported on this device."
+                : "Playback failed. The stream may have expired; retry to request a fresh source.";
+            setPlayerError(playbackErrorMessage);
             if (Capacitor.isNativePlatform() && contentId) {
               try {
                 Object.keys(window.sessionStorage)

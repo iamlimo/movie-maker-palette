@@ -27,20 +27,12 @@ if (cached && new Date() < cached.expiresAt) {
 }
 ```
 
-### 2. Native iOS/Android (NativeVideoPlayer.tsx)
-**Location**: `src/components/NativeVideoPlayer.tsx`
-
-**Features**:
-- ✅ Hardware-accelerated video playback via Capacitor VideoPlayer
-- ✅ In-memory URL caching (same as web)
-- ✅ Bandwidth limit detection
-- ✅ Fallback banner for native UI
-- ✅ Automatic retry with error handling
-
-**Capacitor Integration**:
-- Uses `@capacitor-community/video-player` for hardware acceleration
-- Falls back to web video player if native unavailable
-- Works on both iOS and Android without code changes
+### 2. Native iOS/Android (shared Vidstack player)
+Rented playback uses `src/components/VideoPlayer.tsx` in the Capacitor WebView,
+the same Vidstack player used on desktop. `src/pages/Watch.tsx` obtains a
+short-lived source from the existing `get-video-url` Edge Function after the
+shared `rental-access` entitlement check. Native playback starts from an explicit
+user gesture rather than relying on WebView autoplay.
 
 ### 3. Secure Backend (SecureVideoPlayer.tsx)
 **Location**: `src/components/SecureVideoPlayer.tsx`
