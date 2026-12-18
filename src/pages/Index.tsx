@@ -9,7 +9,7 @@ import ContinueWatchingSection from "@/components/ContinueWatchingSection";
 import { useAuth } from "@/contexts/AuthContext";
 import { useSectionsWithContent } from "@/hooks/useContentSections";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Capacitor } from "@capacitor/core";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -108,13 +108,23 @@ const Index = () => {
         {/* Top bar: Logo + Log In */}
         <div className="relative z-10 flex items-center justify-between px-6 pt-6">
           <img src="/signature-tv-logo.png" alt="Signature TV" className="h-10 w-auto" />
-          <Button
-            onClick={() => navigate('/auth')}
-            variant="ghost"
-            className="text-foreground font-semibold text-base"
-          >
-            Log In
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              onClick={() => navigate('/search')}
+              variant="ghost"
+              className="gap-2 text-foreground font-semibold text-sm"
+            >
+              <Search className="h-4 w-4" />
+              Search
+            </Button>
+            <Button
+              onClick={() => navigate('/auth')}
+              variant="ghost"
+              className="text-foreground font-semibold text-sm"
+            >
+              Log In
+            </Button>
+          </div>
         </div>
 
         {/* Spacer */}
