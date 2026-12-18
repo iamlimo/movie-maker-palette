@@ -10,6 +10,36 @@ import { resolveWatchPath } from "@/lib/watchPaths";
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
+type StreamResolution = { url: string } | { error: string };
+
+const getSafeStreamError = async (error: unknown): Promise<string> => {
+  const context = (error as { context?: unknown } | null)?.context;
+  if (context instanceof Response) {
+    const body = await context.clone().json().catch(() => null) as {
+      error?: unknown;
+    } | null;
+    const allowedMessages = new Set([
+      "Invalid authentication token",
+      "Content not found",
+      "Content not available",
+      "Access denied. Purchase or rent this content to watch.",
+      "Rental access expired",
+      "Video file not available",
+      "Unable to authorize this Backblaze stream",
+      "Native video signing is not configured",
+      "Failed to generate video URL",
+    ]);
+    const message = typeof body?.error === "string" && allowedMessages.has(body.error)
+      ? body.error
+      : "Stream authorization was rejected by the server";
+    return `${message} (HTTP ${context.status})`;
+  }
+
+  return error instanceof Error
+    ? `Stream authorization request failed: ${error.message}`
+    : "Stream authorization request failed. Check your connection and retry.";
+};
+
 const withTimeout = <T,>(
   promise: PromiseLike<T>,
   label: string,
@@ -153,7 +183,7 @@ const Watch = () => {
   const resolveVideoUrlSafely = async (
     request: Promise<{ data?: unknown; error?: { message?: string } | null }>,
     requestLabel: string,
-  ): Promise<{ url: string } | null> => {
+  ): Promise<StreamResolution> => {
     try {
       const { data, error } = await Promise.race([
         request,
@@ -166,11 +196,11 @@ const Watch = () => {
 
       const raw = data as Record<string, unknown> | null;
       if (error) {
+        const safeError = await getSafeStreamError(error);
         console.warn(`[Watch] ${requestLabel} failed:`, {
-          error,
-          response: raw,
+          error: safeError,
         });
-        return null;
+        return { error: safeError };
       }
 
       const rawData = typeof raw?.data === "object" && raw.data
@@ -201,11 +231,19 @@ const Watch = () => {
       if (resolvedUrl && signedUrl && contentId) {
         cacheStreamUrl(contentId, resolvedUrl, expiresAt, streamScope);
       }
-      return resolvedUrl ? { url: resolvedUrl } : null;
+      return resolvedUrl
+        ? { url: resolvedUrl }
+        : { error: "The server returned no authorized playback URL." };
     } catch (error) {
       console.warn(`[Watch] ${requestLabel} timed out or failed:`, error);
       const cachedUrl = contentId ? getCachedStreamUrl(contentId, streamScope) : null;
-      return cachedUrl ? { url: cachedUrl } : null;
+      return cachedUrl
+        ? { url: cachedUrl }
+        : {
+            error: error instanceof Error && error.message.includes("timed out")
+              ? "Stream authorization timed out. Check your connection and retry."
+              : "Stream authorization failed. Check your connection and retry.",
+          };
     }
   };
 
@@ -431,10 +469,10 @@ const Watch = () => {
           "movie stream lookup",
         );
 
-        if (!result) {
+        if ("error" in result) {
           if (!guardSetState(requestId)) return;
           setErrorTitle("Video Unavailable");
-          setError("Stream URI resolution failed");
+          setError(result.error);
           setLoading(false);
           return;
         }
@@ -459,10 +497,10 @@ const Watch = () => {
             "episode stream lookup",
           );
 
-          if (!result) {
+          if ("error" in result) {
             if (!guardSetState(requestId)) return;
             setErrorTitle("Video Unavailable");
-            setError("Secure token generation failed for media stream");
+            setError(result.error);
             setLoading(false);
             return;
           }
