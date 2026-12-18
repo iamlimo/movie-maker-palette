@@ -10,6 +10,33 @@ import { resolveWatchPath } from "@/lib/watchPaths";
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v2:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
 
+const withTimeout = <T,>(
+  promise: PromiseLike<T>,
+  label: string,
+  timeoutMs: number,
+  onTimeout?: () => void,
+): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timeoutId = window.setTimeout(
+      () => {
+        onTimeout?.();
+        reject(new Error(`${label} timed out after ${timeoutMs}ms`));
+      },
+      timeoutMs,
+    );
+
+    Promise.resolve(promise).then(
+      (value) => {
+        window.clearTimeout(timeoutId);
+        resolve(value);
+      },
+      (error: unknown) => {
+        window.clearTimeout(timeoutId);
+        reject(error);
+      },
+    );
+  });
+
 const getCachedStreamUrl = (contentId: string, scope = "web") => {
   try {
     const raw = window.sessionStorage.getItem(
@@ -100,6 +127,7 @@ const Watch = () => {
     setErrorTitle("Access Denied");
     setContent(null);
     setVideoUrl(null);
+    setRetryAttempt(null);
     nativePlaybackRetryRef.current = false;
 
     if (authLoading) return;
@@ -210,17 +238,35 @@ const Watch = () => {
       // 1. Access Guard (edge function is the canonical entitlement checker)
       // This avoids false negatives caused by RPC timing/episode delegation.
       while (retryCount < maxRetries) {
-        const { data: accessData, error: accessError } =
-          await supabase.functions.invoke("rental-access", {
-            body: {
-              content_id: contentId,
-              content_type: contentType,
-            },
-            headers: { Authorization: `Bearer ${accessToken}` },
-          });
-
-        // expose retry progress for UI feedback
         if (guardSetState(requestId)) setRetryAttempt(retryCount + 1);
+
+        let accessData: unknown = null;
+        let accessError: { message?: string } | null = null;
+        try {
+          const controller = new AbortController();
+          const result = await withTimeout(
+            supabase.functions.invoke("rental-access", {
+              body: {
+                content_id: contentId,
+                content_type: contentType,
+              },
+              headers: { Authorization: `Bearer ${accessToken}` },
+              signal: controller.signal,
+            }),
+            "Rental verification",
+            10000,
+            () => controller.abort(),
+          );
+          accessData = result.data;
+          accessError = result.error;
+        } catch (verificationError) {
+          console.warn("[Watch] rental-access request failed:", verificationError);
+          accessError = {
+            message: verificationError instanceof Error
+              ? verificationError.message
+              : String(verificationError),
+          };
+        }
 
         const hasAccessNow = (() => {
           if (!accessData || typeof accessData !== "object") return false;
@@ -230,6 +276,7 @@ const Watch = () => {
 
         if (!accessError && hasAccessNow) {
           hasAccess = true;
+          if (guardSetState(requestId)) setRetryAttempt(null);
           break;
         }
 
@@ -258,37 +305,49 @@ const Watch = () => {
       // 2. Fetch content details with relational joins to prevent metadata gaps
       let contentData: unknown = null;
       if (contentType === "movie") {
-        const { data } = await supabase
-          .from("movies")
-          .select("*")
-          .eq("id", contentId)
-          .single();
+        const { data } = await withTimeout(
+          supabase
+            .from("movies")
+            .select("*")
+            .eq("id", contentId)
+            .single(),
+          "Movie details",
+          15000,
+        );
         contentData = data;
       } else if (contentType === "episode") {
         // FIXED: Relational nested fetch to grab parent TV Show details natively
-        const { data } = await supabase
-          .from("episodes")
-          .select(
-            `
-            *,
-            seasons!inner (
-              season_number,
-              tv_shows!inner (
-                title,
-                thumbnail_url
+        const { data } = await withTimeout(
+          supabase
+            .from("episodes")
+            .select(
+              `
+              *,
+              seasons!inner (
+                season_number,
+                tv_shows!inner (
+                  title,
+                  thumbnail_url
+                )
               )
+            `,
             )
-          `,
-          )
-          .eq("id", contentId)
-          .single();
+            .eq("id", contentId)
+            .single(),
+          "Episode details",
+          15000,
+        );
         contentData = data;
       } else if (contentType === "season") {
-        const { data: seasonData, error: seasonError } = await supabase
-          .from("seasons")
-          .select("id, season_number, tv_show_id")
-          .eq("id", contentId)
-          .single();
+        const { data: seasonData, error: seasonError } = await withTimeout(
+          supabase
+            .from("seasons")
+            .select("id, season_number, tv_show_id")
+            .eq("id", contentId)
+            .single(),
+          "Season details",
+          15000,
+        );
 
         if (seasonError || !seasonData) {
           if (!guardSetState(requestId)) return;
@@ -298,19 +357,27 @@ const Watch = () => {
           return;
         }
 
-        const { data: episodesData, error: episodesError } = await supabase
-          .from("episodes")
-          .select("id, episode_number")
-          .eq("season_id", contentId)
-          .order("episode_number", { ascending: true });
+        const { data: episodesData, error: episodesError } = await withTimeout(
+          supabase
+            .from("episodes")
+            .select("id, episode_number")
+            .eq("season_id", contentId)
+            .order("episode_number", { ascending: true }),
+          "Season episodes",
+          15000,
+        );
 
         if (episodesError || !episodesData || episodesData.length === 0) {
           if (!guardSetState(requestId)) return;
-          const { data: showData } = await supabase
-            .from("tv_shows")
-            .select("slug")
-            .eq("id", seasonData.tv_show_id)
-            .maybeSingle();
+          const { data: showData } = await withTimeout(
+            supabase
+              .from("tv_shows")
+              .select("slug")
+              .eq("id", seasonData.tv_show_id)
+              .maybeSingle(),
+            "Show details",
+            15000,
+          );
 
           if (showData?.slug) {
             navigate(`/tvshow/${showData.slug}`);
@@ -323,10 +390,10 @@ const Watch = () => {
           return;
         }
 
-        const resolvedPath = await resolveWatchPath(
-          "season",
-          contentId,
-          user.id,
+        const resolvedPath = await withTimeout(
+          resolveWatchPath("season", contentId, user.id),
+          "Season playback route",
+          15000,
         );
         navigate(resolvedPath, {
           replace: true,
@@ -339,6 +406,7 @@ const Watch = () => {
         setErrorTitle("Video Unavailable");
         setError("Content metadata record could not be resolved");
         setLoading(false);
+        setRetryAttempt(null);
         return;
       }
 
@@ -421,8 +489,13 @@ const Watch = () => {
       if (!guardSetState(requestId)) return;
       console.error("Critical crash inside playback thread:", err);
       setErrorTitle("Video Unavailable");
-      setError("An unexpected error occurred while setting up the player");
+      setError(
+        err instanceof Error && err.message.includes("timed out")
+          ? "Playback setup timed out. Check your connection and retry."
+          : "An unexpected error occurred while setting up the player",
+      );
       setLoading(false);
+      setRetryAttempt(null);
     }
   };
 
