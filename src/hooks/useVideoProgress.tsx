@@ -10,7 +10,7 @@ interface VideoProgressData {
   progress: number;
 }
 
-const SAVE_INTERVAL_MS = 10000; // 10 seconds
+const SAVE_INTERVAL_MS = 20000;
 const LOCAL_STORAGE_PREFIX = 'watch_progress_';
 
 export const useVideoProgress = (contentId: string, contentType: 'movie' | 'episode') => {
@@ -19,6 +19,33 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const lastSavedPosition = useRef<number>(0);
   const lastRecordedMinuteRef = useRef<number>(-1);
+  const playbackElapsedSecondsRef = useRef(0);
+  const playbackTickAtRef = useRef<number | null>(null);
+
+  const saveProgressLocally = useCallback((data: VideoProgressData) => {
+    const key = `${LOCAL_STORAGE_PREFIX}${data.contentId}`;
+    try {
+      localStorage.setItem(key, JSON.stringify({
+        ...data,
+        userId: user?.id,
+        savedAt: Date.now()
+      }));
+    } catch {
+      // Local persistence is best-effort; the database remains the source of truth.
+    }
+  }, [user]);
+
+  const getLocalPosition = useCallback((): number => {
+    try {
+      const stored = localStorage.getItem(`${LOCAL_STORAGE_PREFIX}${contentId}`);
+      if (!stored) return 0;
+      const data = JSON.parse(stored);
+      if (user && data.userId !== user.id) return 0;
+      return data.playbackPosition ? Math.max(0, data.playbackPosition - 5) : 0;
+    } catch {
+      return 0;
+    }
+  }, [contentId, user]);
 
   const recordWatchHourSession = useCallback(async (position: number, duration: number) => {
     if (!user || !duration || position < 1) return;
@@ -67,7 +94,7 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
     if (!user || !position || !duration || position < 1) return;
 
     const progress = Math.round((position / duration) * 100);
-    const completed = progress >= 90;
+    const completed = progress >= 95;
 
     const data: VideoProgressData = {
       contentId,
@@ -91,6 +118,7 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
           playback_position: Math.floor(position),
           video_duration: Math.floor(duration),
           completed,
+          hidden_from_continue_watching: false,
           last_watched_at: new Date().toISOString()
         }, {
           onConflict: 'user_id,content_type,content_id'
@@ -126,17 +154,7 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
     } catch (error) {
       console.error('Error saving progress:', error);
     }
-  }, [user, contentId, contentType]);
-
-  // Save to localStorage for offline support
-  const saveProgressLocally = (data: VideoProgressData) => {
-    const key = `${LOCAL_STORAGE_PREFIX}${data.contentId}`;
-    localStorage.setItem(key, JSON.stringify({
-      ...data,
-      userId: user?.id,
-      savedAt: Date.now()
-    }));
-  };
+  }, [user, contentId, contentType, saveProgressLocally]);
 
   // Get last watched position from database
   const getLastPosition = useCallback(async (): Promise<number> => {
@@ -164,51 +182,41 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
         return 0; // Start from beginning for completed content
       }
 
-      return data?.playback_position || getLocalPosition();
+      return data?.playback_position
+        ? Math.max(0, data.playback_position - 5)
+        : getLocalPosition();
     } catch (error) {
       console.error('Error getting last position:', error);
       return getLocalPosition();
     }
-  }, [user, contentId, contentType]);
-
-  // Get position from local storage
-  const getLocalPosition = (): number => {
-    const key = `${LOCAL_STORAGE_PREFIX}${contentId}`;
-    const stored = localStorage.getItem(key);
-    if (stored) {
-      try {
-        const data = JSON.parse(stored);
-        return data.playbackPosition || 0;
-      } catch {
-        return 0;
-      }
-    }
-    return 0;
-  };
+  }, [user, contentId, contentType, getLocalPosition]);
 
   // Start auto-save interval
   const startAutoSave = useCallback((video: HTMLVideoElement) => {
     videoRef.current = video;
-    lastRecordedMinuteRef.current = -1;
     
     // Clear any existing interval
     if (intervalRef.current) {
       clearInterval(intervalRef.current);
     }
 
-    // Save immediately on start
-    if (video.currentTime > 5) {
-      saveProgress(video.currentTime, video.duration);
-    }
+    playbackTickAtRef.current = Date.now();
 
-    // Set up 30-second interval
     intervalRef.current = window.setInterval(() => {
       if (videoRef.current && !videoRef.current.paused) {
+        const now = Date.now();
+        playbackElapsedSecondsRef.current += Math.max(
+          0,
+          (now - (playbackTickAtRef.current || now)) / 1000,
+        );
+        playbackTickAtRef.current = now;
         const currentTime = videoRef.current.currentTime;
         const duration = videoRef.current.duration;
-        
-        // Only save if position changed significantly (more than 5 seconds)
-        if (Math.abs(currentTime - lastSavedPosition.current) > 5) {
+
+        if (
+          playbackElapsedSecondsRef.current >= 60 &&
+          Math.abs(currentTime - lastSavedPosition.current) > 5
+        ) {
           saveProgress(currentTime, duration);
           if (currentTime > 1) {
             void recordWatchHourSession(currentTime, duration);
@@ -227,10 +235,20 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
 
     // Save final position
     if (videoRef.current) {
+      const now = Date.now();
+      if (playbackTickAtRef.current !== null) {
+        playbackElapsedSecondsRef.current += Math.max(
+          0,
+          (now - playbackTickAtRef.current) / 1000,
+        );
+      }
+      playbackTickAtRef.current = null;
       const currentTime = videoRef.current.currentTime;
       const duration = videoRef.current.duration;
-      saveProgress(currentTime, duration);
-      if (currentTime > 1) {
+      if (playbackElapsedSecondsRef.current >= 60) {
+        saveProgress(currentTime, duration);
+      }
+      if (playbackElapsedSecondsRef.current >= 60 && currentTime > 1) {
         void recordWatchHourSession(currentTime, duration);
       }
     }
@@ -258,7 +276,8 @@ export const useVideoProgress = (contentId: string, contentType: 'movie' | 'epis
               progress: data.progress,
               playback_position: data.playbackPosition,
               video_duration: data.videoDuration,
-              completed: data.progress >= 90,
+              completed: data.progress >= 95,
+              hidden_from_continue_watching: false,
               last_watched_at: new Date().toISOString()
             }, {
               onConflict: 'user_id,content_type,content_id'

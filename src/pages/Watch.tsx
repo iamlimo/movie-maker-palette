@@ -1,11 +1,12 @@
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { VideoPlayer } from "@/components/VideoPlayer";
 import { usePlatform } from "@/hooks/usePlatform";
 import { Loader2 } from "lucide-react";
 import { resolveWatchPath } from "@/lib/watchPaths";
+import { useVideoProgress } from "@/hooks/useVideoProgress";
 
 const STREAM_URL_CACHE_PREFIX = "signature_tv_stream_url:v3:";
 const STREAM_URL_CACHE_TTL_MS = 90 * 60 * 1000;
@@ -149,7 +150,14 @@ const Watch = () => {
   const { contentType, contentId } = useParams();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { isNative } = usePlatform();
+  const isRestartRequested = searchParams.get("restart") === "1";
+  const progressContentType = contentType === "episode" ? "episode" : "movie";
+  const { getLastPosition, saveProgress } = useVideoProgress(
+    contentId ?? "",
+    progressContentType,
+  );
   const streamScope = isNative ? `native-direct:${user?.id ?? ""}` : "web";
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,6 +165,7 @@ const Watch = () => {
   const [errorTitle, setErrorTitle] = useState("Access Denied");
   const [retryAttempt, setRetryAttempt] = useState<number | null>(null);
   const [content, setContent] = useState<unknown>(null);
+  const [resumePosition, setResumePosition] = useState(0);
   const fullscreenContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Prevent in-flight async calls from older route params overwriting newer UI state
@@ -189,6 +198,7 @@ const Watch = () => {
     setErrorTitle("Access Denied");
     setContent(null);
     setVideoUrl(null);
+    setResumePosition(0);
     setRetryAttempt(null);
     nativePlaybackRetryRef.current = false;
 
@@ -210,7 +220,7 @@ const Watch = () => {
 
     checkAccessAndLoad(requestId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authLoading, user, contentType, contentId, navigate]);
+  }, [authLoading, user, contentType, contentId, navigate, isRestartRequested]);
 
   const resolveVideoUrlSafely = async (
     request: Promise<{ data?: unknown; error?: { message?: string } | null }>,
@@ -377,6 +387,9 @@ const Watch = () => {
         setRetryAttempt(null);
         return;
       }
+
+      const savedPosition = isRestartRequested ? 0 : await getLastPosition();
+      if (guardSetState(requestId)) setResumePosition(savedPosition);
 
       // 2. Fetch content details with relational joins to prevent metadata gaps
       let contentData: unknown = null;
@@ -730,6 +743,8 @@ const Watch = () => {
           src={videoUrl ?? ""}
           contentId={contentId ?? ""}
           contentType={contentType === "episode" ? "episode" : "movie"}
+          initialPlaybackPosition={resumePosition}
+          onProgressSave={saveProgress}
           title={contentTitle}
           poster={contentPoster}
           subtitleUrl={typedContent.subtitle_url}

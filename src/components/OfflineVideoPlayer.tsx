@@ -97,7 +97,6 @@ export const OfflineVideoPlayer = ({
     if (!videoRef.current) return;
     if (isPlaying) {
       videoRef.current.pause();
-      saveProgress(videoRef.current.currentTime, videoRef.current.duration);
       stopAutoSave();
     } else {
       videoRef.current.play();

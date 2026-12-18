@@ -19,6 +19,7 @@ export interface WatchHistoryItem {
   // Playback position tracking (in seconds)
   playback_position?: number;
   video_duration?: number;
+  hidden_from_continue_watching?: boolean;
   season_id?: string;
   // Joined data from content tables
   title?: string;
@@ -264,7 +265,10 @@ export const useWatchHistory = () => {
 
       // Separate into continue watching and completed
       const continuing = typedHistory.filter(
-        (item) => !item.completed && item.progress > 0,
+        (item) =>
+          !item.completed &&
+          !item.hidden_from_continue_watching &&
+          item.progress > 0,
       );
       const completed = typedHistory.filter((item) => item.completed);
 
@@ -308,7 +312,7 @@ export const useWatchHistory = () => {
           content_type: contentType,
           content_id: contentId,
           progress: Math.min(100, Math.max(0, progress)),
-          completed: completed || progress >= 90,
+          completed: completed || progress >= 95,
           last_watched_at: new Date().toISOString(),
         },
         {
@@ -394,6 +398,35 @@ export const useWatchHistory = () => {
       toast({
         title: "Error",
         description: "Failed to remove item from history",
+        variant: "destructive",
+      });
+      return false;
+    }
+  };
+
+  const hideFromContinueWatching = async (historyId: string) => {
+    if (!user) return false;
+
+    try {
+      const { error } = await supabase
+        .from("watch_history")
+        .update({ hidden_from_continue_watching: true })
+        .eq("id", historyId)
+        .eq("user_id", user.id);
+
+      if (error) throw error;
+
+      await fetchWatchHistory();
+      toast({
+        title: "Removed from Continue Watching",
+        description: "Your playback history and saved position are still available.",
+      });
+      return true;
+    } catch (error) {
+      console.error("Error hiding Continue Watching item:", error);
+      toast({
+        title: "Could not remove title",
+        description: "Please try again.",
         variant: "destructive",
       });
       return false;
@@ -487,6 +520,7 @@ export const useWatchHistory = () => {
     updateWatchProgress,
     markAsCompleted,
     removeFromHistory,
+    hideFromContinueWatching,
     canRemoveFromHistory,
     clearHistory,
     refetch: fetchWatchHistory,

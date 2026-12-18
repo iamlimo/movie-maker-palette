@@ -5,10 +5,11 @@ import { toast } from '@/hooks/use-toast';
 
 export interface Rental {
   id: string;
+  intent_id?: string | null;
   user_id: string;
   content_id: string;
   content_type: string;
-  amount: number;
+  amount: number | null;
   status: string;
   expires_at: string;
   created_at: string;
@@ -81,15 +82,35 @@ export const useRentals = () => {
         .filter((rental) => rental.user_id && rental.content_id && rental.content_type && rental.expires_at)
         .map((rental) => ({
           id: rental.access_id || rental.intent_id || rental.content_id!,
+          intent_id: rental.intent_id,
           user_id: rental.user_id!,
           content_id: rental.content_id!,
           content_type: rental.content_type!,
-          amount: 0,
+          amount: null,
           status: 'active',
           expires_at: rental.expires_at!,
           created_at: rental.access_created_at || rental.intent_created_at || rental.expires_at!,
         })
       );
+
+      const intentIds = [...new Set(normalizedRentals.flatMap((rental) => rental.intent_id ? [rental.intent_id] : []))];
+      if (intentIds.length > 0) {
+        const { data: intents, error: intentError } = await supabase
+          .from('rental_intents')
+          .select('id, amount_due, price')
+          .in('id', intentIds);
+
+        if (intentError) {
+          console.warn('[useRentals] Could not load rental amounts', intentError);
+        } else {
+          const amountByIntentId = new Map(
+            (intents || []).map((intent) => [intent.id, intent.amount_due ?? intent.price])
+          );
+          normalizedRentals.forEach((rental) => {
+            rental.amount = rental.intent_id ? amountByIntentId.get(rental.intent_id) ?? null : null;
+          });
+        }
+      }
       console.log('[useRentals] Loaded canonical active rentals', {
         count: normalizedRentals.length,
         user_id: user.id,

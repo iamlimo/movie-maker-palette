@@ -43,6 +43,8 @@ interface VideoPlayerProps {
   availableQualities?: string[];
   availableSubtitles?: { code: string; label: string }[];
   onBack?: () => void;
+  initialPlaybackPosition?: number;
+  onProgressSave?: (position: number, duration: number) => void | Promise<void>;
   onPlaybackError?: () => void;
   onRetry?: () => void;
 }
@@ -64,6 +66,8 @@ export const VideoPlayer = ({
   contentType,
   contentId,
   onBack,
+  initialPlaybackPosition = 0,
+  onProgressSave,
   onPlaybackError,
   onRetry,
 }: VideoPlayerProps) => {
@@ -73,8 +77,65 @@ export const VideoPlayer = ({
   const [isHovering, setIsHovering] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<MediaPlayerInstance | null>(null);
+  const progressCallbackRef = useRef(onProgressSave);
+  const playbackStartedAtRef = useRef<number | null>(null);
+  const playedSecondsRef = useRef(0);
+  const saveIntervalRef = useRef<number | null>(null);
+  const resumeAppliedRef = useRef(false);
+
+  progressCallbackRef.current = onProgressSave;
+
+  const accumulatePlaybackTime = useCallback(() => {
+    if (playbackStartedAtRef.current === null) return;
+    playedSecondsRef.current += Math.max(
+      0,
+      (Date.now() - playbackStartedAtRef.current) / 1000,
+    );
+    playbackStartedAtRef.current = Date.now();
+  }, []);
+
+  const flushProgress = useCallback(() => {
+    accumulatePlaybackTime();
+    const player = playerRef.current;
+    if (
+      playedSecondsRef.current < 60 ||
+      !player ||
+      !contentId ||
+      (contentType !== "movie" && contentType !== "episode") ||
+      !Number.isFinite(player.currentTime) ||
+      !Number.isFinite(player.duration) ||
+      player.currentTime < 1
+    ) {
+      return;
+    }
+    void progressCallbackRef.current?.(player.currentTime, player.duration);
+  }, [accumulatePlaybackTime, contentId, contentType]);
+
+  const handlePlay = useCallback(() => {
+    setIsPaused(false);
+    playbackStartedAtRef.current = Date.now();
+    if (saveIntervalRef.current !== null) {
+      window.clearInterval(saveIntervalRef.current);
+    }
+    saveIntervalRef.current = window.setInterval(() => {
+      accumulatePlaybackTime();
+      if (playedSecondsRef.current >= 60) flushProgress();
+    }, 20000);
+  }, [accumulatePlaybackTime, flushProgress]);
+
+  const handlePause = useCallback(() => {
+    accumulatePlaybackTime();
+    playbackStartedAtRef.current = null;
+    setIsPaused(true);
+    flushProgress();
+    if (saveIntervalRef.current !== null) {
+      window.clearInterval(saveIntervalRef.current);
+      saveIntervalRef.current = null;
+    }
+  }, [accumulatePlaybackTime, flushProgress]);
 
   const handleClose = useCallback(async () => {
+    flushProgress();
     try {
       await playerRef.current?.pause();
     } catch {
@@ -93,7 +154,56 @@ export const VideoPlayer = ({
     }
 
     window.location.href = "/";
-  }, [onBack]);
+  }, [flushProgress, onBack]);
+
+  useEffect(() => {
+    resumeAppliedRef.current = false;
+    // An existing resume point means this title already crossed the one-minute
+    // admission threshold, so later short sessions still persist immediately.
+    playedSecondsRef.current = initialPlaybackPosition > 0 ? 60 : 0;
+    playbackStartedAtRef.current = null;
+  }, [src, initialPlaybackPosition]);
+
+  useEffect(() => {
+    const saveOnExit = () => {
+      flushProgress();
+      void playerRef.current?.pause();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") saveOnExit();
+    };
+
+    window.addEventListener("pagehide", saveOnExit);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    let appStateListener: { remove: () => Promise<void> } | null = null;
+    let disposed = false;
+
+    if (Capacitor.isNativePlatform()) {
+      void import("@capacitor/app").then(({ App }) => {
+        App.addListener("appStateChange", ({ isActive }) => {
+          if (!isActive) saveOnExit();
+        }).then((listener) => {
+          if (disposed) {
+            void listener.remove();
+          } else {
+            appStateListener = listener;
+          }
+        });
+      }).catch(() => undefined);
+    }
+
+    return () => {
+      disposed = true;
+      window.removeEventListener("pagehide", saveOnExit);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      if (appStateListener) void appStateListener.remove();
+      if (saveIntervalRef.current !== null) {
+        window.clearInterval(saveIntervalRef.current);
+        saveIntervalRef.current = null;
+      }
+      saveOnExit();
+    };
+  }, [flushProgress]);
 
   const isTypingTarget = (target: EventTarget | null) => {
     const node = target as HTMLElement | null;
@@ -360,8 +470,15 @@ export const VideoPlayer = ({
           playsInline
           preload="metadata"
           autoPlay={autoPlay}
-          onPlay={() => setIsPaused(false)}
-          onPause={() => setIsPaused(true)}
+          onPlay={handlePlay}
+          onPause={handlePause}
+          onLoadedMetadata={() => {
+            if (resumeAppliedRef.current || initialPlaybackPosition <= 0) return;
+            const player = playerRef.current;
+            if (!player || !Number.isFinite(player.duration) || player.duration <= 0) return;
+            player.currentTime = Math.min(initialPlaybackPosition, Math.max(0, player.duration - 1));
+            resumeAppliedRef.current = true;
+          }}
           onError={(event) => {
             const safeSource = (() => {
               if (!src) return "unavailable";

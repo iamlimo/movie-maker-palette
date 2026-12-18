@@ -45,6 +45,19 @@ const ActiveRentalCard: React.FC<ActiveRentalCardProps> = ({ rental, formatTimeR
   const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number } | null>(null);
   const [expiryPercentage, setExpiryPercentage] = useState(100);
 
+  const rentalDurationHours = (() => {
+    const start = new Date(rental.created_at).getTime();
+    const expiry = new Date(rental.expires_at).getTime();
+    if (Number.isFinite(start) && Number.isFinite(expiry) && expiry > start) {
+      return Math.max(1, Math.round((expiry - start) / (1000 * 60 * 60)));
+    }
+    return rental.content_type === 'season' ? 336 : rental.content_type === 'episode' ? 168 : 48;
+  })();
+
+  const formattedRentalDuration = rentalDurationHours % 24 === 0
+    ? `${rentalDurationHours / 24} ${rentalDurationHours / 24 === 1 ? 'day' : 'days'}`
+    : `${rentalDurationHours} ${rentalDurationHours === 1 ? 'hour' : 'hours'}`;
+
   // Calculate time remaining and expiry percentage
   useEffect(() => {
     const calculateTime = () => {
@@ -61,9 +74,7 @@ const ActiveRentalCard: React.FC<ActiveRentalCardProps> = ({ rental, formatTimeR
       const hours = Math.floor(diff / (1000 * 60 * 60));
       const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
 
-      // Calculate percentage (assuming 48-hour rental default)
-      const totalHours = 48;
-      const percentage = Math.max(0, (hours / totalHours) * 100);
+      const percentage = Math.min(100, Math.max(0, (diff / (rentalDurationHours * 60 * 60 * 1000)) * 100));
 
       setTimeLeft({ hours, minutes });
       setExpiryPercentage(percentage);
@@ -73,7 +84,7 @@ const ActiveRentalCard: React.FC<ActiveRentalCardProps> = ({ rental, formatTimeR
     const interval = setInterval(calculateTime, 60000); // Update every minute
 
     return () => clearInterval(interval);
-  }, [rental.expires_at]);
+  }, [rental.expires_at, rentalDurationHours]);
 
   // Fetch content details
   useEffect(() => {
@@ -241,18 +252,26 @@ const ActiveRentalCard: React.FC<ActiveRentalCardProps> = ({ rental, formatTimeR
             isCritical ? 'text-red-600' :
             isExpiringSoon ? 'text-yellow-600' : 'text-muted-foreground'
           )}>
-            {timeLeft && (
-              <>
-                {timeLeft.hours > 0 ? `${timeLeft.hours}h ${timeLeft.minutes}m left` : `${timeLeft.minutes}m left`}
-              </>
-            )}
+              {timeLeft && (
+                <>
+                  {timeLeft.hours >= 24
+                    ? `${Math.floor(timeLeft.hours / 24)}d ${timeLeft.hours % 24}h ${timeLeft.minutes}m left`
+                    : timeLeft.hours > 0
+                      ? `${timeLeft.hours}h ${timeLeft.minutes}m left`
+                      : `${timeLeft.minutes}m left`}
+                </>
+              )}
           </span>
         </div>
+
+          <div className="text-xs text-muted-foreground mb-3">
+            Rental period: <span className="font-medium">{formattedRentalDuration}</span>
+          </div>
 
         {/* Additional Info */}
         {rental.content_type === 'movie' && content?.duration && (
           <div className="text-xs text-muted-foreground mb-3">
-            Duration: <span className="font-medium">{content.duration} min</span>
+            Movie length: <span className="font-medium">{content.duration} min</span>
           </div>
         )}
 
@@ -269,11 +288,11 @@ const ActiveRentalCard: React.FC<ActiveRentalCardProps> = ({ rental, formatTimeR
         )}
 
         {/* Price Paid */}
-        {rental.amount !== undefined && rental.amount !== null && (
-          <div className="text-xs text-muted-foreground mb-3">
-            Paid: <span className="font-medium">{formatNaira(rental.amount)}</span>
-          </div>
-        )}
+        <div className="text-xs text-muted-foreground mb-3">
+          Paid: <span className="font-medium">
+            {rental.amount !== null ? formatNaira(rental.amount) : 'Payment amount unavailable'}
+          </span>
+        </div>
 
         {/* Watch Button */}
         <Button

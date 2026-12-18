@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Progress } from '@/components/ui/progress';
 import { ProfileSidebar } from '@/components/ui/sidebar-profile';
 import { PinnedContent } from '@/components/PinnedContent';
 import { WalletWidget } from '@/components/wallet/WalletWidget';
@@ -52,8 +51,6 @@ import { useRentals } from '@/hooks/useRentals';
 import { format, formatDistanceToNow } from 'date-fns';
 
 import { cn } from '@/lib/utils';
-import ContentCarousel, { ContentCarouselItem } from '@/components/ContentCarousel';
-import WatchProgressCard from '@/components/WatchProgressCard';
 import ActiveRentalCard from '@/components/ActiveRentalCard';
 import { Link } from 'react-router-dom';
 
@@ -61,7 +58,7 @@ const Profile = () => {
   const { user, signOut } = useAuth();
   const { toast } = useToast();
   const { profile, preferences, loading: profileLoading, updateProfile, updatePreferences, uploadProfileImage, refetch: refetchProfile } = useProfile();
-  const { continueWatching, completedItems, watchHistory, loading: historyLoading, updateWatchProgress, removeFromHistory, markAsCompleted, refetch: refetchHistory } = useWatchHistory();
+  const { completedItems, refetch: refetchHistory } = useWatchHistory();
   const { favorites, loading: favoritesLoading, refetch: refetchFavorites } = useFavorites();
   const { activeRentals, formatTimeRemaining, fetchRentals } = useRentals();
 
@@ -179,45 +176,13 @@ const Profile = () => {
     return result;
   };
 
-  const getDashboardStats = () => {
-    return {
-      totalWatched: completedItems.length,
-      totalFavorites: favorites.length,
-      continueWatchingCount: continueWatching.length,
-      joinedDate: profile?.created_at ? new Date(profile.created_at) : null
-    };
-  };
+  const getDashboardStats = () => ({
+    totalWatched: completedItems.length,
+    totalFavorites: favorites.length,
+    joinedDate: profile?.created_at ? new Date(profile.created_at) : null
+  });
 
   const stats = getDashboardStats();
-
-  const handleContinueWatching = async (contentType: 'movie' | 'episode', contentId: string) => {
-    // Check if user has active rental access
-    const item = continueWatching.find(item =>
-      item.content_type === contentType && item.content_id === contentId
-    );
-
-    if (item && item.rental_status === 'active') {
-      navigate(`/watch/${contentType}/${contentId}`);
-    } else {
-      // No active rental, redirect to rental flow
-      navigate(`/watch/${contentType}/${contentId}`);
-    }
-  };
-
-  const handleRentContent = async (contentType: 'movie' | 'episode', contentId: string) => {
-    try {
-      // For now, navigate to the content page which should handle the rental flow
-      // In a full implementation, this would trigger the rental process
-      navigate(`/watch/${contentType}/${contentId}`);
-    } catch (error) {
-      console.error('Error handling rent:', error);
-      toast({
-        title: "Error",
-        description: "Failed to process rental request",
-        variant: "destructive",
-      });
-    }
-  };
 
   const availableGenres = [
     'Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mystery', 
@@ -344,7 +309,7 @@ const Profile = () => {
             {activeTab === 'overview' && (
               <div className="space-y-8 animate-slide-in-up">
                 {/* Minimal Stats Row */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 md:gap-6">
+                <div className="grid grid-cols-2 gap-3 md:gap-6">
                   <div className="flex flex-col items-center p-2 md:p-4">
                     <Eye className="w-5 h-5 text-muted-foreground mb-1" />
                     <span className="text-xs md:text-sm text-muted-foreground">Watched</span>
@@ -355,63 +320,61 @@ const Profile = () => {
                     <span className="text-xs md:text-sm text-muted-foreground">Favorites</span>
                     <span className="font-semibold text-lg md:text-2xl">{stats.totalFavorites}</span>
                   </div>
-                  <div className="flex flex-col items-center p-2 md:p-4">
-                    <Play className="w-5 h-5 text-muted-foreground mb-1" />
-                    <span className="text-xs md:text-sm text-muted-foreground">Continue</span>
-                    <span className="font-semibold text-lg md:text-2xl">{stats.continueWatchingCount}</span>
-                  </div>
-                  <div className="flex flex-col items-center p-2 md:p-4">
-                    <Star className="w-5 h-5 text-muted-foreground mb-1" />
-                    <span className="text-xs md:text-sm text-muted-foreground">Watch Time</span>
-                    <span className="font-semibold text-lg md:text-2xl">{Math.round((Array.isArray(watchHistory) ? watchHistory : []).reduce((acc, item) => acc + (item.duration || 0) * (item.progress / 100), 0) / 60)}h</span>
-                  </div>
                 </div>
 
-                {/* Continue Watching - Responsive Carousel */}
-                {continueWatching.length > 0 && (
-                  <div>
-                    <ContentCarousel 
-                      title="Continue Watching" 
-                      subtitle="Pick up where you left off"
-                      className="mb-2"
-                    >
-                      {continueWatching.slice(0, 6).map((item) => (
-                        <ContentCarouselItem key={item.id} minWidth="220px" className="max-w-xs w-full">
-                          <WatchProgressCard
-                            item={item}
-                            onPlay={() => {
-                              if (item.rental_status === 'active') {
-                                handleContinueWatching(item.content_type, item.content_id);
-                              } else {
-                                handleRentContent(item.content_type, item.content_id);
-                              }
-                            }}
-                            onRemove={() => removeFromHistory(item.id)}
-                            onMarkCompleted={() => markAsCompleted(item.content_type, item.content_id)}
+                {/* Active Rentals */}
+                <Card className="card-hover">
+                  <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                    <div>
+                      <CardTitle className="flex items-center gap-2">
+                        <Play size={20} />
+                        Active Rentals
+                      </CardTitle>
+                      <p className="text-sm text-muted-foreground mt-1">
+                        Price paid, rental period, and time remaining
+                      </p>
+                    </div>
+                    {activeRentals.length > 0 && (
+                      <Button variant="outline" size="sm" onClick={() => setActiveTab('rentals')}>
+                        View all
+                      </Button>
+                    )}
+                  </CardHeader>
+                  <CardContent>
+                    {activeRentals.length === 0 ? (
+                      <div className="text-center py-6">
+                        <Clock size={28} className="mx-auto text-muted-foreground mb-2" />
+                        <p className="text-sm text-muted-foreground">No active rentals</p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                        {activeRentals.slice(0, 3).map((rental) => (
+                          <ActiveRentalCard
+                            key={rental.id}
+                            rental={rental}
+                            formatTimeRemaining={formatTimeRemaining}
                           />
-                        </ContentCarouselItem>
-                      ))}
-                    </ContentCarousel>
-                  </div>
-                )}
+                        ))}
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
 
                 {/* Recent Activity - Minimal */}
                 <div className="space-y-2">
                   <h3 className="text-base font-semibold text-foreground mb-2 flex items-center gap-2"><TrendingUp size={18}/>Recent Activity</h3>
-                  {continueWatching.length === 0 && completedItems.length === 0 ? (
+                  {completedItems.length === 0 ? (
                     <div className="text-center py-8">
                       <Play size={32} className="mx-auto text-muted-foreground mb-2" />
                       <p className="text-muted-foreground text-sm">No recent activity</p>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-2">
-                      {[...continueWatching.slice(0, 2), ...completedItems.slice(0, 2)].map((item) => (
+                      {completedItems.slice(0, 4).map((item) => (
                         <div key={item.id} className="flex items-center gap-3 p-2 rounded bg-secondary/50">
                           <Play size={14} className="text-muted-foreground" />
                           <span className="truncate flex-1 text-sm">{item.title}</span>
-                          <Badge variant={item.completed ? 'default' : 'outline'} className="text-xs">
-                            {item.completed ? 'Done' : `${Math.round(item.progress)}%`}
-                          </Badge>
+                          <Badge variant="default" className="text-xs">Done</Badge>
                         </div>
                       ))}
                     </div>
@@ -765,93 +728,6 @@ const Profile = () => {
             {/* Watch History Tab */}
             {activeTab === 'history' && (
               <div className="space-y-6 animate-slide-in-up">
-              {/* Continue Watching Section */}
-              <Card className="card-hover">
-                <CardHeader>
-                  <CardTitle className="flex items-center space-x-2">
-                    <Play size={20} />
-                    <span>Continue Watching</span>
-                    <Badge variant="secondary">{continueWatching.length}</Badge>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {continueWatching.length === 0 ? (
-                    <div className="text-center py-8">
-                      <Play size={48} className="mx-auto text-muted-foreground mb-4" />
-                      <p className="text-muted-foreground">Nothing to continue watching</p>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        Start watching content to see your progress here
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                      {continueWatching.map((item) => (
-                        <Card key={item.id} className="overflow-hidden hover:shadow-lg transition-shadow">
-                          <div className="aspect-video bg-gradient-to-br from-primary/20 to-accent/20 flex items-center justify-center relative">
-                            <Play size={24} className="text-muted-foreground" />
-                            <div className="absolute bottom-2 left-2 right-2">
-                              <Progress value={item.progress} className="h-1" />
-                            </div>
-                            {/* Rental status indicator */}
-                            <div className="absolute top-2 right-2">
-                              {item.rental_status === "active" && item.time_remaining && (
-                                <Badge variant="secondary" className="text-xs">
-                                  {item.time_remaining.formatted}
-                                </Badge>
-                              )}
-                              {item.rental_status === "expired" && (
-                                <Badge variant="destructive" className="text-xs">
-                                  Expired
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-                          <CardContent className="p-4">
-                            <p className="font-medium text-sm truncate">{item.title}</p>
-                            <p className="text-xs text-muted-foreground">
-                              {Math.round(item.progress)}% complete • {item.content_type}
-                            </p>
-                            {item.rental_status === "expired" && (
-                              <p className="text-xs text-red-500 mt-1">
-                                Rental expired - rent again to continue watching
-                              </p>
-                            )}
-                            <div className="flex justify-between items-center mt-2">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => removeFromHistory(item.id)}
-                              >
-                                Remove
-                              </Button>
-                              {item.rental_status === "active" ? (
-                                <Button size="sm" onClick={() => handleContinueWatching(item.content_type, item.content_id)}>
-                                  <Play size={12} className="mr-1" />
-                                  Continue
-                                </Button>
-                              ) : item.rental_status === "expired" ? (
-                                <Button
-                                  size="sm"
-                                  variant="default"
-                                  onClick={() => handleRentContent(item.content_type, item.content_id)}
-                                >
-                                  Rent Again
-                                </Button>
-                              ) : (
-                                <Button size="sm" onClick={() => handleContinueWatching(item.content_type, item.content_id)}>
-                                  <Play size={12} className="mr-1" />
-                                  Continue
-                                </Button>
-                              )}
-                            </div>
-                          </CardContent>
-                        </Card>
-                      ))}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
               {/* Completed Section */}
               <Card className="card-hover">
                 <CardHeader>

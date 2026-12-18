@@ -13,6 +13,7 @@ interface ContinueWatchingItem {
   last_watched_at: string;
   playback_position?: number;
   video_duration?: number;
+  hidden_from_continue_watching?: boolean;
   season_id?: string;
   title?: string;
   thumbnail_url?: string;
@@ -48,10 +49,12 @@ serve(async (req: Request) => {
         completed,
         last_watched_at,
         playback_position,
-        video_duration
+        video_duration,
+        hidden_from_continue_watching
       `)
       .eq("user_id", user.id)
       .eq("completed", false)
+      .eq("hidden_from_continue_watching", false)
       .gt("progress", 0)
       .order("last_watched_at", { ascending: false });
 
@@ -78,13 +81,14 @@ serve(async (req: Request) => {
         if (item.content_type === "movie") {
           const { data: movieData } = await supabase
             .from("movies")
-            .select("title, thumbnail_url, duration, price, genre_id, genres(name)")
+            .select("title, slug, thumbnail_url, duration, price, genre_id, genres(name)")
             .eq("id", item.content_id)
             .single();
 
           if (movieData) {
             contentDetails = {
               title: movieData.title,
+              preview_slug: movieData.slug,
               thumbnail_url: movieData.thumbnail_url,
               duration: movieData.duration,
               price: movieData.price,
@@ -126,6 +130,14 @@ serve(async (req: Request) => {
               genre: showData?.genres?.name,
               season_id: episodeData.season_id || seasonData?.id,
             };
+            if (seasonData?.tv_show_id) {
+              const { data: showRoute } = await supabase
+                .from("tv_shows")
+                .select("slug")
+                .eq("id", seasonData.tv_show_id)
+                .maybeSingle();
+              contentDetails.preview_slug = showRoute?.slug;
+            }
           }
         }
 
@@ -154,9 +166,45 @@ serve(async (req: Request) => {
           }
         }
 
-        if (!accessError && access && access.has_access) {
+        let directRentalExpiry: string | undefined;
+        if (!access || !access.has_access) {
+          const rentalColumn = item.content_type === "movie" ? "movie_id" : "episode_id";
+          const { data: directRental } = await supabase
+            .from("rental_access")
+            .select("expires_at")
+            .eq("user_id", user.id)
+            .eq(rentalColumn, item.content_id)
+            .eq("status", "paid")
+            .is("revoked_at", null)
+            .gt("expires_at", new Date().toISOString())
+            .order("expires_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          directRentalExpiry = directRental?.expires_at;
+        }
+
+        if (
+          !access?.has_access &&
+          item.content_type === "episode" &&
+          contentDetails.season_id
+        ) {
+          const { data: seasonRental } = await supabase
+            .from("rental_access")
+            .select("expires_at")
+            .eq("user_id", user.id)
+            .eq("season_id", contentDetails.season_id)
+            .eq("status", "paid")
+            .is("revoked_at", null)
+            .gt("expires_at", new Date().toISOString())
+            .order("expires_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          directRentalExpiry = directRentalExpiry || seasonRental?.expires_at;
+        }
+
+        if ((!accessError && access && access.has_access) || directRentalExpiry) {
           rentalStatus = "active";
-          expiresAt = access.expires_at;
+          expiresAt = access?.expires_at || directRentalExpiry;
 
             // Calculate time remaining
             if (expiresAt) {
@@ -191,9 +239,9 @@ serve(async (req: Request) => {
           rentalStatus = "none";
         }
 
-        // Only include items with active rentals in continue watching
-        // Expired items are excluded from this view
-        if (rentalStatus === "active") {
+        // Keep progress visible after a rental expires so it can be resumed
+        // after re-renting. Playback itself still checks entitlement in Watch.
+        if (rentalStatus !== "none") {
           enrichedItems.push({
             ...item,
             ...contentDetails,

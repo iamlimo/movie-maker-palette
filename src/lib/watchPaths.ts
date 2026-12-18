@@ -57,7 +57,7 @@ export async function resolveWatchPath(
   const nextEpisode =
     episodesData.find((episode) => {
       const history = watchMap[episode.id];
-      return !history || (!history.completed && history.progress < 90);
+      return !history || (!history.completed && history.progress < 95);
     }) || episodesData[0];
 
   return buildWatchPath('episode', nextEpisode.id);

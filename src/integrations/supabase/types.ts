@@ -2741,6 +2741,7 @@ export type Database = {
           content_id: string
           content_type: string
           created_at: string
+          hidden_from_continue_watching: boolean
           id: string
           last_watched_at: string
           playback_position: number | null
@@ -2755,6 +2756,7 @@ export type Database = {
           content_id: string
           content_type: string
           created_at?: string
+          hidden_from_continue_watching?: boolean
           id?: string
           last_watched_at?: string
           playback_position?: number | null
@@ -2768,6 +2770,7 @@ export type Database = {
           content_id?: string
           content_type?: string
           created_at?: string
+          hidden_from_continue_watching?: boolean
           id?: string
           last_watched_at?: string
           playback_position?: number | null
