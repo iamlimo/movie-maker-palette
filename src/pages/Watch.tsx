@@ -40,6 +40,23 @@ const getSafeStreamError = async (error: unknown): Promise<string> => {
     : "Stream authorization request failed. Check your connection and retry.";
 };
 
+const parseStreamResponse = (value: unknown): Record<string, unknown> | null => {
+  if (typeof value === "string") {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+};
+
 const withTimeout = <T,>(
   promise: PromiseLike<T>,
   label: string,
@@ -194,7 +211,6 @@ const Watch = () => {
         }),
       ]);
 
-      const raw = data as Record<string, unknown> | null;
       if (error) {
         const safeError = await getSafeStreamError(error);
         console.warn(`[Watch] ${requestLabel} failed:`, {
@@ -203,9 +219,8 @@ const Watch = () => {
         return { error: safeError };
       }
 
-      const rawData = typeof raw?.data === "object" && raw.data
-        ? raw.data as Record<string, unknown>
-        : null;
+      const raw = parseStreamResponse(data);
+      const rawData = parseStreamResponse(raw?.data);
       const signedUrl =
         typeof raw?.signedUrl === "string"
           ? raw.signedUrl
