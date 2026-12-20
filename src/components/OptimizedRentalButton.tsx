@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { registerPlugin } from '@capacitor/core';
 import { Button } from '@/components/ui/button';
 import { Play, Lock, AlertCircle, RotateCcw, RotateCcw as RetryIcon, Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
@@ -12,6 +14,10 @@ import { canRent } from '@/lib/rentalStates';
 import { buildWebUnlockUrl } from '@/lib/webUnlockPaths';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
+
+const ExternalBrowser = registerPlugin<{ open: (options: { url: string }) => Promise<void> }>(
+  'ExternalBrowser',
+);
 
 interface OptimizedRentalButtonProps {
   contentId: string;
@@ -60,7 +66,9 @@ export const OptimizedRentalButton = ({
 
   const openWebsite = async () => {
     try {
-      if (isNative) {
+      if (isAndroid && isNative) {
+        await ExternalBrowser.open({ url: 'https://signaturetv.co' });
+      } else if (isNative) {
         await Browser.open({ url: 'https://signaturetv.co', windowName: '_system' });
       } else {
         window.open('https://signaturetv.co', '_blank', 'noopener,noreferrer');
@@ -118,6 +126,27 @@ export const OptimizedRentalButton = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!isAndroid || !isNative || !user) return;
+
+    let listener: { remove: () => Promise<void> } | undefined;
+    let isRemoved = false;
+    App.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void refresh();
+    }).then((registeredListener) => {
+      if (isRemoved) {
+        void registeredListener.remove();
+      } else {
+        listener = registeredListener;
+      }
+    });
+
+    return () => {
+      isRemoved = true;
+      void listener?.remove();
+    };
+  }, [isAndroid, isNative, refresh, user]);
+
   const triggerGrace = () => {
     if (graceTimerRef.current) window.clearTimeout(graceTimerRef.current);
     setIsGraceActive(true);
@@ -131,6 +160,19 @@ export const OptimizedRentalButton = ({
     if (contentType === 'episode') return `/watch/episode/${contentId}`;
     return `/watch/${contentType}/${contentId}`;
   }, [contentId, contentType]);
+
+  if (isAndroid && isNative && !hasActiveAccess) {
+    return (
+      <div className="space-y-2">
+        <Button onClick={openWebsite} variant="default" className="w-full min-h-[44px]">
+          Get started
+        </Button>
+        <p className="text-[11px] sm:text-xs text-center leading-snug text-white">
+          This movie isn’t available to rent in the app. However, any season/episode/movie that you rent through our website.com will be immediately available to view in the app.
+        </p>
+      </div>
+    );
+  }
 
   if (showNativeSeasonInfo) {
     return (
