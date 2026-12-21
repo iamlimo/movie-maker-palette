@@ -26,6 +26,7 @@ import { UnifiedContentUploader } from '@/components/admin/UnifiedContentUploade
 import CreatorSelect from '@/components/admin/CreatorSelect';
 import { Separator } from '@/components/ui/separator';
 import { Badge } from '@/components/ui/badge';
+import RegionTerritorySelector from '@/components/admin/RegionTerritorySelector';
 
 interface Genre {
   id: string;
@@ -52,6 +53,9 @@ interface TVShowData {
   genre_id: string | null;
   director?: string;               // added
   production_company?: string;     // added
+  continents: string[];
+  regions: string[];
+  territories: string[];
 }
 
 export default function EditTVShow() {
@@ -84,7 +88,10 @@ export default function EditTVShow() {
     genres: [],
     genre_id: null,
     director: '',                   // added
-    production_company: ''          // added
+    production_company: '',         // added
+    continents: ['Worldwide'],
+    regions: ['Global'],
+    territories: ['WW'],
   });
 
   useEffect(() => {
@@ -138,6 +145,25 @@ export default function EditTVShow() {
 
       if (error) throw error;
 
+      const { data: availabilityRows, error: availabilityError } = await supabase
+        .from('content_availability')
+        .select('continent,region,territory_code')
+        .eq('content_id', id!)
+        .eq('content_type', 'tv_show');
+
+      if (availabilityError) throw availabilityError;
+
+      const hasAvailability = (availabilityRows || []).length > 0;
+      const continents = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.continent).filter((value): value is string => Boolean(value))))
+        : data.continents || ['Worldwide'];
+      const regions = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.region).filter((value): value is string => Boolean(value))))
+        : data.regions || ['Global'];
+      const territories = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.territory_code).filter((value): value is string => Boolean(value))))
+        : data.territories || ['WW'];
+
       setFormData({
         title: data.title || '',
         description: data.description || '',
@@ -157,7 +183,10 @@ export default function EditTVShow() {
         genres: data.genres || [],
         genre_id: data.genre_id || null,
         director: data.director || '',                   // added
-        production_company: data.production_company || ''// added
+        production_company: data.production_company || '', // added
+        continents,
+        regions,
+        territories,
       });
     } catch (error) {
       console.error('Error fetching TV show:', error);
@@ -201,6 +230,15 @@ export default function EditTVShow() {
       return;
     }
 
+    if (formData.territories.length === 0) {
+      toast({
+        title: 'Error',
+        description: 'Select at least one territory',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const { error } = await supabase
@@ -226,11 +264,47 @@ export default function EditTVShow() {
           genre_id: formData.genre_id || null,
           director: formData.director || null,               // added
           production_company: formData.production_company || null, // added
+          continents: formData.continents,
+          regions: formData.regions,
+          territories: formData.territories,
           updated_at: new Date().toISOString(),
         })
         .eq('id', id);
 
       if (error) throw error;
+
+      const { data: territoryRows, error: territoryError } = await supabase
+        .from('geographic_territories')
+        .select('code,name,region_name,continent_name')
+        .in('code', formData.territories);
+
+      if (territoryError) throw territoryError;
+      if ((territoryRows || []).length !== formData.territories.length) {
+        throw new Error('One or more selected territories are unavailable');
+      }
+
+      const { error: deleteAvailabilityError } = await supabase
+        .from('content_availability')
+        .delete()
+        .eq('content_id', id)
+        .eq('content_type', 'tv_show');
+
+      if (deleteAvailabilityError) throw deleteAvailabilityError;
+
+      const availabilityRows = (territoryRows || []).map((territory) => ({
+        content_type: 'tv_show',
+        content_id: id,
+        continent: territory.continent_name,
+        region: territory.region_name,
+        territory_code: territory.code,
+        territory_name: territory.name,
+      }));
+
+      const { error: availabilityError } = await supabase
+        .from('content_availability')
+        .insert(availabilityRows);
+
+      if (availabilityError) throw availabilityError;
 
       const { error: mapError } = await supabase.rpc('map_content_to_creator', {
         p_content_id: id,
@@ -463,6 +537,25 @@ export default function EditTVShow() {
                 </SelectContent>
               </Select>
             </div>
+
+            <Separator className="my-6" />
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Regions &amp; Territories</CardTitle>
+                <p className="text-sm text-muted-foreground">
+                  Choose where this TV show is available
+                </p>
+              </CardHeader>
+              <CardContent>
+                <RegionTerritorySelector
+                  continents={formData.continents}
+                  regions={formData.regions}
+                  territories={formData.territories}
+                  onChange={(value) => setFormData((prev) => ({ ...prev, ...value }))}
+                />
+              </CardContent>
+            </Card>
 
             <Separator className="my-6" />
 

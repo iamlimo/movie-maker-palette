@@ -23,6 +23,7 @@ import BackblazeUrlInput from "@/components/admin/BackblazeUrlInput";
 import { Separator } from "@/components/ui/separator";
 import { UnifiedContentUploader } from '@/components/admin/UnifiedContentUploader';
 import CreatorSelect from '@/components/admin/CreatorSelect';
+import RegionTerritorySelector from '@/components/admin/RegionTerritorySelector';
 
 interface Genre {
   id: string;
@@ -47,6 +48,9 @@ interface FormData {
   video_url: string;
   trailer_url: string;
   selectedSections: string[];
+  continents: string[];
+  regions: string[];
+  territories: string[];
   director?: string;
   production_company?: string;
   thumbnail_url: string;
@@ -78,6 +82,9 @@ const EditMovie = () => {
     video_url: "",
     trailer_url: "",
     selectedSections: [],
+    continents: ['Worldwide'],
+    regions: ['Global'],
+    territories: ['WW'],
     director: "",
     production_company: "",
     thumbnail_url: "",
@@ -130,6 +137,25 @@ const EditMovie = () => {
 
       if (error) throw error;
 
+      const { data: availabilityRows, error: availabilityError } = await supabase
+        .from('content_availability')
+        .select('continent,region,territory_code')
+        .eq('content_id', movieId)
+        .eq('content_type', 'movie');
+
+      if (availabilityError) throw availabilityError;
+
+      const hasAvailability = (availabilityRows || []).length > 0;
+      const continents = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.continent).filter((value): value is string => Boolean(value))))
+        : data.continents || ['Worldwide'];
+      const regions = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.region).filter((value): value is string => Boolean(value))))
+        : data.regions || ['Global'];
+      const territories = hasAvailability
+        ? Array.from(new Set((availabilityRows || []).map((row) => row.territory_code).filter((value): value is string => Boolean(value))))
+        : data.territories || ['WW'];
+
       setFormData({
         title: data.title || "",
         description: data.description || "",
@@ -148,6 +174,9 @@ const EditMovie = () => {
         video_url: data.video_url || "",
         trailer_url: data.trailer_url || "",
         selectedSections: [],
+        continents,
+        regions,
+        territories,
         director: data.director || "",
         production_company: data.production_company || "",
         thumbnail_url: data.thumbnail_url || "",
@@ -257,6 +286,15 @@ const EditMovie = () => {
       return;
     }
 
+    if (formData.territories.length === 0) {
+      toast({
+        title: 'Error',
+        description: 'Select at least one territory',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setSaving(true);
 
     try {
@@ -284,6 +322,9 @@ const EditMovie = () => {
         status: formData.status as "pending" | "approved" | "rejected",
         video_url: formData.video_url || null,
         trailer_url: formData.trailer_url || null,
+        continents: formData.continents,
+        regions: formData.regions,
+        territories: formData.territories,
       };
 
       const { data, error } = await supabase
@@ -293,6 +334,39 @@ const EditMovie = () => {
         .single();
 
       if (error) throw error;
+
+      const { data: territoryRows, error: territoryError } = await supabase
+        .from('geographic_territories')
+        .select('code,name,region_name,continent_name')
+        .in('code', formData.territories);
+
+      if (territoryError) throw territoryError;
+      if ((territoryRows || []).length !== formData.territories.length) {
+        throw new Error('One or more selected territories are unavailable');
+      }
+
+      const { error: deleteAvailabilityError } = await supabase
+        .from('content_availability')
+        .delete()
+        .eq('content_id', id!)
+        .eq('content_type', 'movie');
+
+      if (deleteAvailabilityError) throw deleteAvailabilityError;
+
+      const availabilityRows = (territoryRows || []).map((territory) => ({
+        content_type: 'movie',
+        content_id: id!,
+        continent: territory.continent_name,
+        region: territory.region_name,
+        territory_code: territory.code,
+        territory_name: territory.name,
+      }));
+
+      const { error: availabilityError } = await supabase
+        .from('content_availability')
+        .insert(availabilityRows);
+
+      if (availabilityError) throw availabilityError;
 
       // Map content to creator (RPC)
       const { error: mapError } = await supabase.rpc(
@@ -810,6 +884,24 @@ const EditMovie = () => {
                 </div>
               )}
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Section Assignment */}
+        <Card>
+          <CardHeader>
+            <CardTitle>Regions &amp; Territories</CardTitle>
+            <p className="text-sm text-muted-foreground">
+              Choose where this movie is available
+            </p>
+          </CardHeader>
+          <CardContent>
+            <RegionTerritorySelector
+              continents={formData.continents}
+              regions={formData.regions}
+              territories={formData.territories}
+              onChange={(value) => setFormData((prev) => ({ ...prev, ...value }))}
+            />
           </CardContent>
         </Card>
 
