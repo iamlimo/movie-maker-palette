@@ -3074,6 +3074,14 @@ export type Database = {
       }
     }
     Functions: {
+      sync_content_geography: {
+        Args: {
+          p_content_id: string
+          p_content_type: string
+          p_territory_codes: string[]
+        }
+        Returns: undefined
+      }
       attach_referral: {
         Args: { p_code: string; p_referred_id: string }
         Returns: undefined

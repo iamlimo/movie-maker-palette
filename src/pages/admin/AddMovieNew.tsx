@@ -225,6 +225,14 @@ const AddMovieNew = () => {
 
       if (error) throw error;
 
+      const { error: geographyError } = await supabase.rpc('sync_content_geography', {
+        p_content_type: 'movie',
+        p_content_id: movie.id,
+        p_territory_codes: formData.territories,
+      });
+
+      if (geographyError) throw geographyError;
+
       // Save cast assignments
       if (castAssignments.length > 0) {
         await saveCastAssignments(movie.id);
@@ -241,30 +249,6 @@ const AddMovieNew = () => {
       );
 
       if (mapError) throw mapError;
-
-      // Save normalized availability records
-      if (formData.territories.length > 0) {
-        const { data: territoryRows } = await supabase
-          .from('geographic_territories')
-          .select('code,name,region_name,continent_name')
-          .in('code', formData.territories);
-
-        const availabilityRows = (territoryRows || []).map((territory) => ({
-          content_type: 'movie',
-          content_id: movie.id,
-          continent: territory.continent_name,
-          region: territory.region_name,
-          territory_code: territory.code,
-          territory_name: territory.name,
-        }));
-
-        if (availabilityRows.length > 0) {
-          const { error: availabilityError } = await untypedSupabase
-            .from('content_availability')
-            .insert(availabilityRows);
-          if (availabilityError) throw availabilityError;
-        }
-      }
 
       toast({
         title: "Success",

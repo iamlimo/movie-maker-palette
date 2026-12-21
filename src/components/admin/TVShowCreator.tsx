@@ -186,26 +186,6 @@ export const TVShowCreator = () => {
         });
         if (mapError) throw mapError;
 
-        const { data: territoryRows } = await supabase
-          .from('geographic_territories')
-          .select('code,name,region_name,continent_name')
-          .in('code', formData.territories);
-
-        const availabilityRows = (territoryRows || []).map((territory) => ({
-          content_type: 'tv_show',
-          content_id: newShowId,
-          continent: territory.continent_name,
-          region: territory.region_name,
-          territory_code: territory.code,
-          territory_name: territory.name,
-        }));
-
-        if (availabilityRows.length > 0) {
-          const { error: availabilityError } = await supabase
-            .from('content_availability')
-            .insert(availabilityRows);
-          if (availabilityError) throw availabilityError;
-        }
       }
 
       toast({

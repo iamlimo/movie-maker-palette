@@ -264,47 +264,19 @@ export default function EditTVShow() {
           genre_id: formData.genre_id || null,
           director: formData.director || null,               // added
           production_company: formData.production_company || null, // added
-          continents: formData.continents,
-          regions: formData.regions,
-          territories: formData.territories,
           updated_at: new Date().toISOString(),
         })
         .eq('id', id);
 
       if (error) throw error;
 
-      const { data: territoryRows, error: territoryError } = await supabase
-        .from('geographic_territories')
-        .select('code,name,region_name,continent_name')
-        .in('code', formData.territories);
+      const { error: geographyError } = await supabase.rpc('sync_content_geography', {
+        p_content_type: 'tv_show',
+        p_content_id: id,
+        p_territory_codes: formData.territories,
+      });
 
-      if (territoryError) throw territoryError;
-      if ((territoryRows || []).length !== formData.territories.length) {
-        throw new Error('One or more selected territories are unavailable');
-      }
-
-      const { error: deleteAvailabilityError } = await supabase
-        .from('content_availability')
-        .delete()
-        .eq('content_id', id)
-        .eq('content_type', 'tv_show');
-
-      if (deleteAvailabilityError) throw deleteAvailabilityError;
-
-      const availabilityRows = (territoryRows || []).map((territory) => ({
-        content_type: 'tv_show',
-        content_id: id,
-        continent: territory.continent_name,
-        region: territory.region_name,
-        territory_code: territory.code,
-        territory_name: territory.name,
-      }));
-
-      const { error: availabilityError } = await supabase
-        .from('content_availability')
-        .insert(availabilityRows);
-
-      if (availabilityError) throw availabilityError;
+      if (geographyError) throw geographyError;
 
       const { error: mapError } = await supabase.rpc('map_content_to_creator', {
         p_content_id: id,
